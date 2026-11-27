@@ -550,6 +550,737 @@ local function UpdateDarkBorders()
     end
 end
 
+-- Dark mode des elements d'interface. Retour a la traversersee
+-- recursive (la seule methode qui atteint reellement les textures
+-- de ce client), mais avec des filtres de nom pour ne teinter que
+-- les habillages/bordures et proteger les contenus utiles.
+
+-- Ne jamais teinter les textures portant ces mots dans leur nom.
+-- NB : "Text" est volontairement ABSENT : le vrai texte est fait de
+-- fontstrings (pas de textures), et ce mot-cle excluait a tort les
+-- textures de bordure des tooltips nommees "GameTooltipTexture1..30"
+local DARK_EXCLUDES = {
+    "Icon", "Portrait", "Fill", "Background", "Overlay", "Highlight",
+    "Thumb", "Mask", "Health", "Mana", "Power", "Absorb",
+    "Heal", "Rested", "Buff", "Debuff", "Loss", "Status", "Animation",
+    "Spell", "Cast", "Combo", "Leader", "Guide", "Ready", "PVP",
+    "Quest", "Timer", "HitIndicator", "CrowdControl",
+}
+
+-- Ne pas descendre dans les sous-frames contenant ces mots
+-- (interieurs des barres de vie/mana/xp, portraits, icones, boutons)
+local DARK_SKIP_DESCEND = {
+    "Bar", "Area", "Icon", "Buff", "Debuff", "Text", "Button", "Auras",
+    "Portrait", "Model", "Cover", "Crop",
+}
+
+-- Texture sans nom qui est en realite un contenu a ne pas teinter
+-- (portrait, icone) : detectee par son chemin de fichier (toujours
+-- applique) ou par sa forme carree de taille moyenne (l'art de
+-- bordure, lui, est une bande large ou fine ; desactive pour les
+-- auras ou la bordure est justement carree et ou seule la
+-- protection par chemin s'applique)
+local function IsContentTexture(region, shapeCheck, numericCheck)
+    local ok, path = pcall(region.GetTexture, region)
+    if ok and type(path) == "string" then
+        path = path:lower()
+        if path:find("portrait", 1, true) or path:find("icon", 1, true) then
+            return true
+        end
+    end
+    -- Une icone de sort est posee par un identifiant numerique
+    -- (SetTexture(fileID)) : GetTexture() renvoie un NOMBRE. Ce test
+    -- n'est active que pour les auras (noShapeCheck), car l'art de
+    -- bordure des cadres peut aussi utiliser un fileID.
+    if numericCheck and ok and type(path) == "number" then
+        return true
+    end
+    if shapeCheck then
+        local ok2, w, h = pcall(function()
+            return region:GetWidth(), region:GetHeight()
+        end)
+        if ok2 and w and h and w >= 24 and h >= 24 then
+            local ratio = w / h
+            if ratio > 0.75 and ratio < 1.33 then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- Elements d'interface a teinter. unnamedDepth = profondeur
+-- maximale pour teinter les textures SANS NOM (l'art de bordure
+-- vit pres de la racine ; pour les auras, il faut descendre plus
+-- loin dans AuraContainer, les icones etant protegees par la
+-- detection carree IsContentTexture).
+local DARK_FRAMES = {
+    { name = "PlayerFrame" },
+    { name = "TargetFrame" },
+    { name = "FocusFrame" },
+    { name = "MicroMenu" },
+    { name = "BagsBar" },
+    { name = "MainMenuBarBackpackButton" },
+    { name = "MinimapButtonButtonButton" },   -- addon MinimapButtonButton
+    { name = "MainStatusTrackingBarContainer" },   -- xp / pvp
+    { name = "SecondaryStatusTrackingBarContainer" }, -- reputation
+    { name = "MinimapBackdrop" },             -- anneau autour de la minimap
+    { name = "ObjectiveTrackerFrame" },       -- traqueur de quetes (NineSlice)
+    -- Headers du traqueur : leur fond s'appelle "...Header.Background",
+    -- on leve l'exclusion "Background" juste pour eux
+    { name = "ObjectiveTrackerFrame.Header", allowBackground = true },
+    -- Header "QUETES" et sa bordure dessous : leve l'exclusion
+    -- "Background" et descend un peu pour la texture sous le titre
+    { name = "QuestObjectiveTracker", allowBackground = true, unnamedDepth = 2 },
+    -- Traqueur de recettes de metier : meme schema que le traqueur
+    -- de quetes - le header possede une texture "Background" (le fond
+    -- colore) et un "Glow" (halo), identifies par fstack :
+    -- ProfessionsRecipeTracker.Header.Background / .Glow / .Text
+    { name = "ProfessionsRecipeTracker", allowBackground = true, unnamedDepth = 2 },
+    { name = "ProfessionsRecipeTracker.Header", allowBackground = true, unnamedDepth = 2 },
+    { name = "ChatFrame1ButtonFrame" },       -- boutons du chat
+    { name = "ChatFrame1Background" },        -- fond de la fenetre de chat
+    -- Auras : mode special (auraMode) - on teint la texture "Normal"
+    -- de chaque bouton d'aura, qui est par definition sa bordure et
+    -- ne peut jamais recouvrir l'icone. Les autres textures (icone,
+    -- fond, masque) ne sont pas touchees du tout.
+    { name = "BuffFrame",   auraMode = true },
+    { name = "DebuffFrame", auraMode = true },
+    -- Infobulles (tooltips) : bordure et fond noirs. GameTooltip est
+    -- l'infobulle principale ; les autres sont ses variantes
+    -- (liens d'objets, comparaisons d'objets). "AddonTooltip" est
+    -- l'infobulle du client Forever (buffs des cadres d'unite),
+    -- identifiee grace au chasseur /puihunt
+    { name = "GameTooltip", allowBackground = true, unnamedDepth = 2 },
+    { name = "ItemRefTooltip", allowBackground = true, unnamedDepth = 2 },
+    { name = "ShoppingTooltip1", allowBackground = true, unnamedDepth = 2 },
+    { name = "ShoppingTooltip2", allowBackground = true, unnamedDepth = 2 },
+    -- Infobulle du client Forever (buffs des cadres d'unite) :
+    -- traversee plus profonde, sa bordure peut etre imbricke
+    -- (NineSlice comme le traqueur de quetes)
+    { name = "AddonTooltip", allowBackground = true, unnamedDepth = 4 },
+    -- DPS meter du client : fenetre + header (meme schema que le
+    -- traqueur de quetes) ; les barres de degats sont dans des
+    -- sous-frames "Bar" non visitees
+    { name = "DamageMeterSessionWindow1", allowBackground = true, unnamedDepth = 1 },
+    { name = "DamageMeterSessionWindow2", allowBackground = true, unnamedDepth = 1 },
+}
+
+-- Compteur de diagnostic (visible via /puidark)
+local darkTintCount = 0
+local darkLastError = nil
+
+local function DarkenFrameTextures(fr, depth, entry)
+    if not fr or not fr.GetRegions then return end
+    local unnamedDepth = entry.unnamedDepth or 1
+
+    -- Premiere passe : separer nommees et sans nom. Pour les auras,
+    -- si la frame possede une region nommee "Icon" (bouton d'aura),
+    -- on releve le frame level maximal de TOUTES ses textures :
+    -- l'icone est dessinee en dessous du calque/gloss du sommet
+    local named, unnamed = {}, {}
+    local ok, regions = pcall(function() return { fr:GetRegions() } end)
+    if not ok or not regions then return end
+    local hasNamedIcon = false
+    local maxLevel = nil
+    local allTex = {}
+    for _, region in ipairs(regions) do
+        if region.IsObjectType and region:IsObjectType("Texture") then
+            allTex[#allTex + 1] = region
+            local rn = (region.GetName and region:GetName()) or ""
+            if type(rn) ~= "string" then rn = "" end
+            if rn == "" then
+                unnamed[#unnamed + 1] = region
+            else
+                named[#named + 1] = { region = region, rn = rn }
+                if rn:find("Icon", 1, true) then
+                    hasNamedIcon = true
+                end
+            end
+        end
+    end
+    if entry.topLevelIsContent and hasNamedIcon then
+        for _, region in ipairs(allTex) do
+            local okl, lvl = pcall(region.GetFrameLevel, region)
+            if okl and type(lvl) == "number" then
+                if not maxLevel or lvl > maxLevel then
+                    maxLevel = lvl
+                end
+            end
+        end
+    end
+
+    local function Tint(region)
+        if db.darkBorders then
+            region:SetVertexColor(0, 0, 0)
+        else
+            region:SetVertexColor(1, 1, 1)
+        end
+        darkTintCount = darkTintCount + 1
+    end
+
+    -- Textures NOMMEES : teintees sauf mot-cle exclu ("Background"
+    -- peut etre leve pour certains elements ; l'icone nommee "Icon"
+    -- est toujours protegee ici)
+    for _, item in ipairs(named) do
+        local tint = true
+        for _, kw in ipairs(DARK_EXCLUDES) do
+            if kw == "Background" and entry.allowBackground then
+                -- exclusion "Background" levee pour cet element
+            elseif item.rn:find(kw, 1, true) then
+                tint = false
+                break
+            end
+        end
+        if tint then
+            Tint(item.region)
+        end
+    end
+
+    -- Textures SANS NOM : l'art d'habillage du client. Sur un bouton
+    -- d'aura, une texture posee au sommet (frame level maximal) est
+    -- le calque qui masquerait l'icone : on ne la teint PAS ; les
+    -- textures en dessous (la vraie bordure) sont teintes.
+    for _, region in ipairs(unnamed) do
+        if depth > unnamedDepth then
+            -- trop profond : interieurs, on ne touche pas
+        else
+            local content = IsContentTexture(region,
+                not entry.noShapeCheck, false)
+            if not content and maxLevel then
+                local okl, lvl = pcall(region.GetFrameLevel, region)
+                if okl and type(lvl) == "number" and lvl >= maxLevel then
+                    content = true
+                end
+            end
+            if not content then
+                Tint(region)
+            end
+        end
+    end
+end
+
+local function DarkenFrameDeep(fr, depth, maxDepth, entry)
+    if not fr or (depth or 0) > (maxDepth or 0) then return end
+    DarkenFrameTextures(fr, depth, entry)
+    local ok, children = pcall(function() return { fr:GetChildren() } end)
+    if ok and children then
+        for _, child in ipairs(children) do
+            local cn = (child.GetName and child:GetName()) or ""
+            -- garde de type : sur ce client, certains widgets renvoient
+            -- un nom non-string, ce qui faisait echouer cn:find et
+            -- avortait toute la boucle dark avant les correctifs
+            if type(cn) ~= "string" then cn = "" end
+            local skip = false
+            for _, kw in ipairs(DARK_SKIP_DESCEND) do
+                if cn:find(kw, 1, true) then
+                    skip = true
+                    break
+                end
+            end
+            if not skip then
+                DarkenFrameDeep(child, depth + 1, maxDepth, entry)
+            end
+        end
+    end
+end
+
+-- Reglages appliques a toutes les infobulles detectees
+local TOOLTIP_ENTRY = {
+    name = "Tooltips",
+    allowBackground = true,
+    unnamedDepth = 2,
+}
+
+-- Teinte TOUTES les infobulles existantes : discovery automatique
+-- dans _G des frames dont le nom contient "Tip" (couvre GameTooltip,
+-- ItemRef, Shopping, et les infobulles creees a la volee comme
+-- celles des buffs des cadres d'unite). Cache rafraichi toutes les
+-- 0,5 s pour attraper une infobulle des sa creation au survol.
+local tooltipCache, tooltipCacheTick = nil, 0
+local tooltipHooked = {}
+local vertexHooked = {}
+
+-- Hook SetVertexColor sur les textures de bordure des tooltips :
+-- le client re-applique une teinte doree en continu (a chaque
+-- rafraichissement du tooltip) ; le hook la re-noircit
+-- immediatement, sans attendre le prochain passage de la boucle.
+local function HookTooltipTextures(fr, depth)
+    if not fr or (depth or 0) > 2 then return end
+    local ok, regions = pcall(function() return { fr:GetRegions() } end)
+    if ok and regions then
+        for _, r in ipairs(regions) do
+            if r.IsObjectType and r:IsObjectType("Texture") then
+                local rn = (r.GetName and r:GetName()) or ""
+                if type(rn) ~= "string" then rn = "" end
+                -- on ne touche pas les barres (vie dans le tooltip)
+                -- ni les icones : uniquement l'art de bordure/fond
+                if not rn:find("Bar", 1, true)
+                    and not rn:find("Icon", 1, true) then
+                    local key = (rn ~= "") and rn or tostring(r)
+                    if not vertexHooked[key] then
+                        local hooked = pcall(function()
+                            hooksecurefunc(r, "SetVertexColor",
+                                function(self, red)
+                                    -- garde : red > 0 = teinte doree
+                                    -- posee par le client ; notre noir
+                                    -- (red = 0) ne re-declenche pas
+                                    if db and db.darkBorders
+                                        and type(red) == "number"
+                                        and red > 0 then
+                                        self:SetVertexColor(0, 0, 0)
+                                    end
+                                end)
+                        end)
+                        if hooked then
+                            vertexHooked[key] = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local okc, kids = pcall(function() return { fr:GetChildren() } end)
+    if okc and kids then
+        for _, c in ipairs(kids) do
+            HookTooltipTextures(c, (depth or 0) + 1)
+        end
+    end
+end
+
+-- Dernier recours pour les tooltips que le client re-teint en or
+-- en continu (GameTooltip et AddonTooltip en survol d'aura) : on
+-- recouvre leur bordure par notre propre bordure noire, dessinee
+-- PAR-DESSUS. Le client peut repeindre dessous autant qu'il veut,
+-- l'or n'est plus visible.
+local DARK_TOOLTIP_OVERLAY = {
+    ["GameTooltip"] = true,
+    ["AddonTooltip"] = true,
+}
+local tooltipOverlays = {}
+local backdropHooked = {}
+
+-- Notre backdrop de remplacement pour les tooltips dont la bordure
+-- doree est dessinee par le MOTEUR du client (backdrop non teintable,
+-- invisible dans GetRegions) : fond sombre, SANS bordure - le
+-- contenu reste lisible, la dorure disparait completement.
+local MY_TT_BACKDROP = {
+    bgFile = "Interface\\Buttons\\WHITE8X8",
+    tile = false,
+}
+
+local function OverrideTooltipBackdrop(name, fr)
+    pcall(function() fr:SetBackdrop(MY_TT_BACKDROP) end)
+    pcall(function() fr:SetBackdropColor(0, 0, 0, 0.85) end)
+    -- le client peut re-poser son backdrop dore a tout moment :
+    -- on hook SetBackdrop pour re-poser le nôtre immediatement
+    -- apres (garde anti-recursion via le drapeau)
+    if not backdropHooked[name] then
+        backdropHooked[name] = true
+        local applying = false
+        pcall(function()
+            hooksecurefunc(fr, "SetBackdrop", function(self)
+                if db and db.darkBorders and not applying then
+                    applying = true
+                    pcall(function() self:SetBackdrop(MY_TT_BACKDROP) end)
+                    pcall(function() self:SetBackdropColor(0, 0, 0, 0.85) end)
+                    applying = false
+                end
+            end)
+        end)
+    end
+end
+
+local function EnsureTooltipOverlay(name, fr)
+    local ov = tooltipOverlays[name]
+    if ov then
+        return ov
+    end
+    ov = CreateFrame("Frame", nil, fr)
+    ov:SetFrameStrata("TOOLTIP")
+    ov:SetFrameLevel(9000)
+    ov:SetAllPoints(fr)
+    ov:EnableMouse(false)
+    -- Quatre bandes noires OPAQUES autour du tooltip. La texture de
+    -- bordure standard possede des zones transparentes par ou
+    -- transparaissait l'or du moteur : ici, des rectangles solides
+    -- (WHITE8X8 teinte noir pur) sans le moindre pixel transparent.
+    -- Couverture : de 18 px a l'exterieur a 8 px a l'interieur du
+    -- bord du tooltip, ou se dessine la bordure doree du client.
+    local function Strip()
+        local s = CreateFrame("Frame", nil, ov)
+        s:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            tile = false,
+        })
+        s:SetBackdropColor(0, 0, 0, 1)
+        s:EnableMouse(false)
+        return s
+    end
+    local top = Strip()
+    top:SetPoint("TOPLEFT", fr, "TOPLEFT", -18, 18)
+    top:SetPoint("TOPRIGHT", fr, "TOPRIGHT", 18, 18)
+    top:SetHeight(26)
+    local bottom = Strip()
+    bottom:SetPoint("BOTTOMLEFT", fr, "BOTTOMLEFT", -18, -18)
+    bottom:SetPoint("BOTTOMRIGHT", fr, "BOTTOMRIGHT", 18, -18)
+    bottom:SetHeight(26)
+    local left = Strip()
+    left:SetPoint("TOPLEFT", fr, "TOPLEFT", -18, 18)
+    left:SetPoint("BOTTOMLEFT", fr, "BOTTOMLEFT", -18, -18)
+    left:SetWidth(26)
+    local right = Strip()
+    right:SetPoint("TOPRIGHT", fr, "TOPRIGHT", 18, 18)
+    right:SetPoint("BOTTOMRIGHT", fr, "BOTTOMRIGHT", 18, -18)
+    right:SetWidth(26)
+    tooltipOverlays[name] = ov
+    return ov
+end
+
+local function UpdateDarkTooltips()
+    tooltipCacheTick = tooltipCacheTick + 1
+    if not tooltipCache or tooltipCacheTick >= 5 then
+        tooltipCache = {}
+        tooltipCacheTick = 0
+        for k, v in pairs(_G) do
+            if type(k) == "string" and k:find("Tip", 1, true)
+                and type(v) == "table" and v.IsObjectType
+                and pcall(v.IsObjectType, v, "Frame") then
+                tooltipCache[#tooltipCache + 1] = k
+            end
+        end
+    end
+    for _, name in ipairs(tooltipCache) do
+        local fr = _G[name]
+        if fr then
+            DarkenFrameDeep(fr, 0, 2, TOOLTIP_ENTRY)
+            HookTooltipTextures(fr, 0)
+            -- Tooltips d'unite et d'auras : le client utilise l'API
+            -- legacy SetBackdrop + SetBackdropBorderColor et peut
+            -- re-appliquer la couleur doree a chaque rafraichissement
+            -- (duree, cooldown...). On hook la fonction pour
+            -- re-noircir immediatement toute couleur doree posee.
+            if not tooltipHooked[name] and fr.SetBackdropBorderColor then
+                tooltipHooked[name] = true
+                pcall(function()
+                    hooksecurefunc(fr, "SetBackdropBorderColor",
+                        function(self, r)
+                            -- garde : r > 0 = couleur doree posee par
+                            -- le client ; notre noir (r = 0) ne
+                            -- re-declenche pas le hook
+                            if db and db.darkBorders
+                                and type(r) == "number" and r > 0 then
+                                self:SetBackdropBorderColor(0, 0, 0)
+                            end
+                        end)
+                end)
+            end
+            if db.darkBorders then
+                pcall(function() fr:SetBackdropBorderColor(0, 0, 0) end)
+                pcall(function() fr:SetBackdropColor(0, 0, 0, 0.8) end)
+                if DARK_TOOLTIP_OVERLAY[name] then
+                    OverrideTooltipBackdrop(name, fr)
+                    -- les tooltips contiennent des sous-frames imbriquees
+                    -- (ex. GameTooltipTooltip) qui ont leur PROPRE
+                    -- backdrop moteur - c'est potentiellement elle qui
+                    -- dessine la bordure doree visible
+                    local okc, kids = pcall(function()
+                        return { fr:GetChildren() }
+                    end)
+                    if okc and kids then
+                        for _, c in ipairs(kids) do
+                            local cn = (c.GetName and c:GetName()) or ""
+                            if type(cn) ~= "string" then cn = "" end
+                            if cn:find("Tooltip", 1, true) then
+                                OverrideTooltipBackdrop(name .. "." .. cn, c)
+                            end
+                        end
+                    end
+                    EnsureTooltipOverlay(name, fr):Show()
+                end
+            else
+                -- or standard du client (restauration)
+                pcall(function() fr:SetBackdropBorderColor(1, 0.82, 0) end)
+                pcall(function() fr:SetBackdropColor(0, 0, 0, 0.8) end)
+            end
+        end
+    end
+end
+
+-- Mode auras : collecte tous les boutons sous une frame racine
+local function CollectAuraButtons(fr, out, depth)
+    if not fr or (depth or 0) > 6 then return end
+    local okb, isBtn = pcall(fr.IsObjectType, fr, "Button")
+    if okb and isBtn then
+        out[#out + 1] = fr
+    end
+    local ok, kids = pcall(function() return { fr:GetChildren() } end)
+    if ok and kids then
+        for _, c in ipairs(kids) do
+            CollectAuraButtons(c, out, (depth or 0) + 1)
+        end
+    end
+end
+
+local function UpdateDarkAuras(entry)
+    local root = _G[entry.name]
+    if not root then return end
+    local btns = {}
+    CollectAuraButtons(root, btns, 0)
+    for _, b in ipairs(btns) do
+        local ok, nt = pcall(b.GetNormalTexture, b)
+        if ok and nt then
+            if db.darkBorders then
+                nt:SetVertexColor(0, 0, 0)
+            else
+                nt:SetVertexColor(1, 1, 1)
+            end
+            darkTintCount = darkTintCount + 1
+        end
+    end
+end
+
+local function UpdateDarkFrames()
+    darkTintCount = 0
+    local ok, err = pcall(function()
+        for _, entry in ipairs(DARK_FRAMES) do
+            if entry.auraMode then
+                UpdateDarkAuras(entry)
+            else
+                local fr = _G[entry.name]
+                if fr then
+                    DarkenFrameDeep(fr, 0, 4, entry)
+                end
+            end
+        end
+        UpdateDarkTooltips()
+    end)
+    if not ok then
+        darkLastError = tostring(err)
+    end
+end
+
+-- /puihunt : demasque une frame qui apparait au survol (ex.
+-- l'infobulle des buffs d'une target frame, impossible a fstack).
+-- 1) /puihunt -> snapshot des frames VISIBLES a l'ecran
+-- 2) survole le buff pour faire apparaitre l'infobulle
+-- 3) /puihunt -> affiche les NOUVELLES frames visibles apparues
+-- depuis, SANS AUCUNE HYPOTHESE DE NOM (c'est la V1 qui a permis
+-- d'identifier AddonTooltip ; la recherche porte sur IsVisible)
+SLASH_PERSOIHUNT1 = "/puihunt"
+local huntSnapshot = nil
+SlashCmdList.PERSOIHUNT = function()
+    local shown = {}
+    for k, v in pairs(_G) do
+        if type(k) == "string" and type(v) == "table"
+            and v.IsObjectType then
+            local okS, isShown = pcall(v.IsShown, v)
+            local okV, isVis = pcall(v.IsVisible, v)
+            if okS and isShown and okV and isVis then
+                shown[k] = true
+            end
+        end
+    end
+    if not huntSnapshot then
+        huntSnapshot = shown
+        print("|cff00ff00[PersoUIForever]|r Snapshot pris. Survole le buff pour afficher l'infobulle, puis retape /puihunt (sans quitter le survol).")
+        return
+    end
+    local found = 0
+    for k in pairs(shown) do
+        if not huntSnapshot[k] then
+            print("|cff00ff00[PersoUIForever]|r Nouvelle frame visible : " .. k)
+            found = found + 1
+            if found >= 30 then break end
+        end
+    end
+    if found == 0 then
+        print("|cffffd200[PersoUIForever]|r Aucune nouvelle frame visible.")
+    end
+    huntSnapshot = nil
+end
+
+-- /puiactive : pendant qu'une infobulle est affichee, liste les
+-- frames "Tip" visibles avec leur couleur de bordure backdrop
+-- (permet d'identifier laquelle reste doree)
+SLASH_PERSOIACTIVE1 = "/puiactive"
+SlashCmdList.PERSOIACTIVE = function()
+    local found = 0
+    for k, v in pairs(_G) do
+        if type(k) == "string" and k:find("Tip", 1, true)
+            and type(v) == "table" and v.IsObjectType then
+            local okShown, isShown = pcall(v.IsShown, v)
+            local okVis, isVis = pcall(v.IsVisible, v)
+            if okShown and isShown and okVis and isVis then
+                local r, g, b = -1, -1, -1
+                pcall(function()
+                    local rr, gg, bb = v:GetBackdropBorderColor()
+                    r, g, b = rr or -1, gg or -1, bb or -1
+                end)
+                print(string.format(
+                    "|cff00ff00[PersoUIForever]|r %s : visible, bordure RGB = %.2f %.2f %.2f",
+                    k, r, g, b))
+                found = found + 1
+            end
+        end
+    end
+    if found == 0 then
+        print("|cffffd200[PersoUIForever]|r Aucune infobulle visible actuellement.")
+    end
+end
+
+-- /puiborder : pendant qu'une infobulle est affichee, liste toutes
+-- les frames qui occupent la meme zone d'ecran (avec leur strate
+-- et leur frame level) - permet d'identifier une frame de bordure
+-- dessinee PAR-DESSUS le tooltip par le client
+SLASH_PERSOIBORDER1 = "/puiborder"
+SlashCmdList.PERSOIBORDER = function()
+    local tt = _G["GameTooltip"]
+    if not tt or not tt:IsVisible() then
+        print("|cffffd200[PersoUIForever]|r Survole le buff (infobulle affichee) puis retape /puiborder sans quitter le survol.")
+        return
+    end
+    local okr, l, b, w, h = pcall(tt.GetRect, tt)
+    if not okr or not l or not w or w <= 0 then
+        print("|cffffd200[PersoUIForever]|r Impossible de localiser le tooltip.")
+        return
+    end
+    local margin = 30
+    local tl, tb, tr = l, b, l + w
+    local tt2 = b + h
+    local ttArea = w * h
+    local found = 0
+    for k, v in pairs(_G) do
+        if type(k) == "string" and type(v) == "table" and v.IsObjectType then
+            local okv, vis = pcall(v.IsVisible, v)
+            if okv and vis then
+                local ok, L, B, W, H = pcall(v.GetRect, v)
+                if ok and L and W and W > 0 then
+                    local intersects = not (L + W < tl - margin
+                        or L > tr + margin
+                        or B + H < tb - margin
+                        or B > tt2 + margin)
+                    if intersects then
+                        local okl, lvl = pcall(v.GetFrameLevel, v)
+                        local oks, strata = pcall(v.GetFrameStrata, v)
+                        -- filtre selectif : uniquement les frames
+                        -- prioritaires (strate TOOLTIP / DIALOG, ou
+                        -- niveau eleve) - c'est la qu se cache une
+                        -- eventuelle frame de bordure doree
+                        if okl and type(lvl) == "number" and lvl > 100 then
+                            print(string.format(
+                                "|cff00ff00[PersoUIForever]|r %s | strate %s | niveau %d | %.0fx%.0f px",
+                                k, tostring(strata), lvl, W, H))
+                            found = found + 1
+                        elseif okl and okv and (strata == "TOOLTIP"
+                            or strata == "FULLSCREEN_DIALOG"
+                            or strata == "DIALOG") then
+                            print(string.format(
+                                "|cff00ff00[PersoUIForever]|r %s | strate %s | niveau %s | %.0fx%.0f px",
+                                k, tostring(strata), tostring(lvl), W, H))
+                            found = found + 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if found == 0 then
+        print("|cffffd200[PersoUIForever]|r Aucune frame trouvee dans la zone.")
+    end
+end
+
+SLASH_PERSOIDARK1 = "/puidark"
+SlashCmdList.PERSOIDARK = function()
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-17")
+    print("|cff00ff00[PersoUIForever]|r Dark mode : "
+        .. (db.darkBorders and "active" or "desactive"))
+    print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
+        .. darkTintCount)
+    for _, entry in ipairs(DARK_FRAMES) do
+        print("|cff00ff00[PersoUIForever]|r   - " .. entry.name .. " : "
+            .. (_G[entry.name] and "present" or "absent"))
+    end
+    if darkLastError then
+        print("|cffff0000[PersoUIForever]|r Erreur : " .. darkLastError)
+    end
+end
+
+-- /puidump <FrameName> : diagnostic - affiche la structure d'une frame
+-- (enfants et regions avec leurs noms et types) pour calibrer le dark mode
+SLASH_PERSOUIDUMP1 = "/puidump"
+SlashCmdList.PERSOUIDUMP = function(msg)
+    if not msg or msg == "" then
+        print("|cff00ff00[PersoUIForever]|r Utilisation : /puidump PlayerFrame ou /puidump find Frame")
+        return
+    end
+
+    -- /puidump find <mot> : cherche les frames globales dont le nom
+    -- contient <mot> (pour retrouver le vrai nom d'un cadre)
+    if msg:find("^find%s+") then
+        local word = msg:gsub("^find%s+", "")
+        local found = 0
+        for name in pairs(_G) do
+            if type(name) == "string" and name:find(word, 1, true)
+                and found < 30 then
+                local v = _G[name]
+                if type(v) == "table" and v.IsObjectType
+                    and v:IsObjectType("Frame") then
+                    print("|cff00ff00[PersoUIForever]|r Frame : " .. name)
+                    found = found + 1
+                end
+            end
+        end
+        if found == 0 then
+            print("|cffffd200[PersoUIForever]|r Aucune frame contenant : " .. word)
+        end
+        return
+    end
+
+    local fr = _G[msg]
+    if not fr then
+        print("|cffffd200[PersoUIForever]|r Frame inconnue : " .. msg)
+        return
+    end
+    local function dump(f, depth)
+        if depth > 3 then return end
+        local ok, regions = pcall(function() return { f:GetRegions() } end)
+        if ok and regions then
+            for _, r in ipairs(regions) do
+                if r.IsObjectType and r:IsObjectType("Texture") then
+                    local rn = (r.GetName and r:GetName()) or "(sans nom)"
+                    -- couleur de teinte actuelle : l'or standard du
+                    -- client est (1.00, 0.82, 0.00) - c'est ainsi qu'on
+                    -- identifie la texture responsable d'une bordure
+                    -- doree qui resiste
+                    local vr, vg, vb = -1, -1, -1
+                    pcall(function()
+                        local rr, gg, bb = r:GetVertexColor()
+                        vr, vg, vb = rr or -1, gg or -1, bb or -1
+                    end)
+                    local hidden = false
+                    pcall(function()
+                        if not r:IsVisible() then hidden = true end
+                    end)
+                    print(string.format("  %s Texture: %s | teinte %.2f %.2f %.2f%s",
+                        string.rep("  ", depth), rn, vr, vg, vb,
+                        hidden and " | MASQUEE" or ""))
+                end
+            end
+        end
+        local okc, children = pcall(function() return { f:GetChildren() } end)
+        if okc and children then
+            for _, c in ipairs(children) do
+                local cn = (c.GetName and c:GetName()) or "(sans nom)"
+                print(string.format("  %s Frame: %s", string.rep("  ", depth), cn))
+                dump(c, depth + 1)
+            end
+        end
+    end
+    print("|cff00ff00[PersoUIForever]|r Structure de " .. msg .. " :")
+    dump(fr, 1)
+end
+
 -- =============================
 -- Boucle principale (cadencee a 10 passages par seconde : largement
 -- suffisant pour un survol, et divise la charge CPU par ~6 par
@@ -602,6 +1333,7 @@ mainWatcher:SetScript("OnUpdate", function(self, elapsed)
     UpdateLeaveButton()
     UpdateSideBars(ctx)
     UpdateDarkBorders()
+    UpdateDarkFrames()
 
     -- Fix furtif : tente l'installation tant qu'elle n'a pas reussi
     -- (barre/boutons pas encore crees, ou combat en cours) ;
