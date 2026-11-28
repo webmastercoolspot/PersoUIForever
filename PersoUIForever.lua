@@ -628,17 +628,72 @@ local DARK_FRAMES = {
     { name = "ObjectiveTrackerFrame" },       -- traqueur de quetes (NineSlice)
     -- Headers du traqueur : leur fond s'appelle "...Header.Background",
     -- on leve l'exclusion "Background" juste pour eux
-    { name = "ObjectiveTrackerFrame.Header", allowBackground = true },
+    { name = "ObjectiveTrackerFrame.Header", allowBackground = true, descendButtons = true },
     -- Header "QUETES" et sa bordure dessous : leve l'exclusion
     -- "Background" et descend un peu pour la texture sous le titre
-    { name = "QuestObjectiveTracker", allowBackground = true, unnamedDepth = 2 },
+    { name = "QuestObjectiveTracker", allowBackground = true, unnamedDepth = 2, descendButtons = true },
     -- Traqueur de recettes de metier : meme schema que le traqueur
     -- de quetes - le header possede une texture "Background" (le fond
     -- colore) et un "Glow" (halo), identifies par fstack :
     -- ProfessionsRecipeTracker.Header.Background / .Glow / .Text
     { name = "ProfessionsRecipeTracker", allowBackground = true, unnamedDepth = 2 },
     { name = "ProfessionsRecipeTracker.Header", allowBackground = true, unnamedDepth = 2 },
-    { name = "ChatFrame1ButtonFrame" },       -- boutons du chat
+    -- Fenetres de jeu restantes : competences/talents, metiers,
+    -- guilde, personnage, grimoire, amis, entraeneur. Leur bordure
+    -- NineSlice moderne est geree par DarkenModernBorder
+    -- (SetBorderColor + hook), leurs fonds par la teinte classique
+    -- unnamedDepth = -1 : AUCUNE texture sans nom teintee dans ces
+    -- fenetres - seules les textures NOMMEES (bordures, onglets,
+    -- "Background" via allowBackground) et le SetBorderColor des
+    -- bordures NineSlice sont traites ; les icones de sorts, les
+    -- fonds de rangs "Rang X" et les arbres de talents gardent leur
+    -- rendu d'origine (sinon textes illisibles / icones noircies)
+    { name = "PlayerSpellsFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "ProfessionsFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "GuildFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "CharacterFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "SpellBookFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "FriendsFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "TrainerFrame", allowBackground = true, unnamedDepth = -1 },
+    -- Fenetres de menu restantes, identifiees par fstack : chacune
+    -- possede un NineSlice (bordure moderne geree par SetBorderColor)
+    -- et des fonds nommes ("Background", "Bg", "TopTileStreaks",
+    -- "Filligree"...). unnamedDepth = -1 : le contenu sans nom
+    -- (icones de roles, punaises de carte, vignettes) reste intact
+    { name = "LegacySystemFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "CollectionsJournal", allowBackground = true, unnamedDepth = -1 },
+    { name = "CatalogShopFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "LFGParentFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "LFGListingFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "CommunitiesFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "WorldMapFrame", allowBackground = true, unnamedDepth = -1 },
+    -- Boutons de la fenetre de chat (defilement, menu, canaux) :
+    -- leurs textures nommees sont teintees, les icones internes
+    -- sont protegees par le filtre de contenu
+    -- bigOnly : leur bordure est un ART sans nom de la taille du
+    -- bouton (>= 24 px, fstack : ChatFrameMenuButton.dd1cd1b0) que
+    -- le filtre de forme protegeait a tort comme une icone ; on ne
+    -- teinte que les grandes textures sans nom, les petites (icones
+    -- internes sans nom, < 20 px) restent intactes
+    { name = "ChatFrame1ButtonFrameBottomButton", unnamedDepth = 1, bigOnly = true },
+    { name = "ChatFrame1ButtonFrameDownButton", unnamedDepth = 1, bigOnly = true },
+    { name = "ChatFrame1ButtonFrameUpButton", unnamedDepth = 1, bigOnly = true },
+    { name = "ChatFrameMenuButton", unnamedDepth = 1, bigOnly = true },
+    { name = "ChatFrameChannelButton", unnamedDepth = 1, bigOnly = true },
+    -- Bouton volume (text-to-speech) ancre a la chatframe, et
+    -- bouton Social (QuickJoinToastButton, fstack) avec descente
+    -- dans ses sous-boutons FriendsButton / QueueButton pour
+    -- teindre leurs bordures nommees et sans nom
+    { name = "TextToSpeechButtonFrame", allowBackground = true, unnamedDepth = 1 },
+    { name = "QuickJoinToastButton", allowBackground = true, unnamedDepth = 1, descendButtons = true, bigOnly = true },
+    -- boutons du chat : allowBackground leve l'exclusion pour
+    -- ChatFrame1ButtonFrameBackground (le fond/bordure du conteneur
+    -- des boutons, identifie par fstack)
+    { name = "ChatFrame1ButtonFrame", allowBackground = true },
+    -- Prompt (edit box) du chat : sa bordure doree classique est
+    -- dessinee par ChatFrame1EditBoxLeft/Mid/Right (fstack),
+    -- regions nommees de ChatFrame1EditBox
+    { name = "ChatFrame1EditBox", allowBackground = true, unnamedDepth = 1 },
     { name = "ChatFrame1Background" },        -- fond de la fenetre de chat
     -- Auras : mode special (auraMode) - on teint la texture "Normal"
     -- de chaque bouton d'aura, qui est par definition sa bordure et
@@ -662,8 +717,11 @@ local DARK_FRAMES = {
     -- DPS meter du client : fenetre + header (meme schema que le
     -- traqueur de quetes) ; les barres de degats sont dans des
     -- sous-frames "Bar" non visitees
-    { name = "DamageMeterSessionWindow1", allowBackground = true, unnamedDepth = 1 },
-    { name = "DamageMeterSessionWindow2", allowBackground = true, unnamedDepth = 1 },
+    -- bigOnly : le bouton minimize possede 2 textures sans nom
+    -- (fstack : MinimizeButton.ac10c370 / .b20e3780) - la bordure
+    -- (grande) est teinte, l'icone (petite) reste intacte
+    { name = "DamageMeterSessionWindow1", allowBackground = true, unnamedDepth = 1, bigOnly = true },
+    { name = "DamageMeterSessionWindow2", allowBackground = true, unnamedDepth = 1, bigOnly = true },
 }
 
 -- Compteur de diagnostic (visible via /puidark)
@@ -712,6 +770,14 @@ local function DarkenFrameTextures(fr, depth, entry)
 
     local function Tint(region)
         if db.darkBorders then
+            -- OPTIMISATION : si la texture est deja noire, on ne
+            -- rappelle pas SetVertexColor (les appels API en masse
+            -- etaient le principal poste CPU)
+            local okc, cr, cg, cb = pcall(region.GetVertexColor, region)
+            if okc and cr == 0 and cg == 0 and cb == 0 then
+                darkTintCount = darkTintCount + 1
+                return
+            end
             region:SetVertexColor(0, 0, 0)
         else
             region:SetVertexColor(1, 1, 1)
@@ -747,6 +813,18 @@ local function DarkenFrameTextures(fr, depth, entry)
         else
             local content = IsContentTexture(region,
                 not entry.noShapeCheck, false)
+            -- entry.bigOnly : ne teinter que les GRANDES textures sans
+            -- nom (l'art de bordure, taille du bouton) ; les petites
+            -- (icones internes sans nom) sont protegees
+            if entry.bigOnly and not content then
+                local okS, tw, th = pcall(function()
+                    return region:GetWidth(), region:GetHeight()
+                end)
+                if okS and type(tw) == "number" and type(th) == "number"
+                    and (tw < 20 or th < 20) then
+                    content = true
+                end
+            end
             if not content and maxLevel then
                 local okl, lvl = pcall(region.GetFrameLevel, region)
                 if okl and type(lvl) == "number" and lvl >= maxLevel then
@@ -760,8 +838,32 @@ local function DarkenFrameTextures(fr, depth, entry)
     end
 end
 
+-- Bordures NineSlice modernes des fenetres (client retail-like) :
+-- ces fenetres exposent SetBorderColor(r, g, b, a). On l'applique
+-- a chaque passage et on hook pour contrer les re-colorations du
+-- client (technique vue dans l'addon DarkMode concurrent).
+local borderColorHooked = {}
+local function DarkenModernBorder(fr)
+    if not fr or type(fr.SetBorderColor) ~= "function" then return end
+    if db and db.darkBorders then
+        pcall(fr.SetBorderColor, fr, 0, 0, 0, 1)
+        if not borderColorHooked[fr] then
+            borderColorHooked[fr] = true
+            pcall(function()
+                hooksecurefunc(fr, "SetBorderColor", function(self, r)
+                    if db and db.darkBorders and type(r) == "number"
+                        and r > 0 then
+                        self:SetBorderColor(0, 0, 0, 1)
+                    end
+                end)
+            end)
+        end
+    end
+end
+
 local function DarkenFrameDeep(fr, depth, maxDepth, entry)
     if not fr or (depth or 0) > (maxDepth or 0) then return end
+    DarkenModernBorder(fr)
     DarkenFrameTextures(fr, depth, entry)
     local ok, children = pcall(function() return { fr:GetChildren() } end)
     if ok and children then
@@ -772,10 +874,18 @@ local function DarkenFrameDeep(fr, depth, maxDepth, entry)
             -- avortait toute la boucle dark avant les correctifs
             if type(cn) ~= "string" then cn = "" end
             local skip = false
+            -- entry.descendButtons : autorise la descente dans les
+            -- enfants contenant "Button" (ex. QuickJoinToastButton,
+            -- dont les bordures des sous-boutons FriendsButton /
+            -- QueueButton doivent etre teintes)
             for _, kw in ipairs(DARK_SKIP_DESCEND) do
                 if cn:find(kw, 1, true) then
-                    skip = true
-                    break
+                    if kw == "Button" and entry.descendButtons then
+                        -- descente autorisee pour cette entree
+                    else
+                        skip = true
+                        break
+                    end
                 end
             end
             if not skip then
@@ -817,8 +927,12 @@ local function HookTooltipTextures(fr, depth)
                 -- ni les icones : uniquement l'art de bordure/fond
                 if not rn:find("Bar", 1, true)
                     and not rn:find("Icon", 1, true) then
-                    local key = (rn ~= "") and rn or tostring(r)
-                    if not vertexHooked[key] then
+                    -- OPTIMISATION : on ne hook que les textures
+                    -- NOMMEES ; les cles tostring() des textures sans
+                    -- nom s'accumulaient sans limite au fil des
+                    -- recreations des tooltips dynamiques
+                    local key = rn
+                    if key ~= "" and not vertexHooked[key] then
                         local hooked = pcall(function()
                             hooksecurefunc(r, "SetVertexColor",
                                 function(self, red)
@@ -939,7 +1053,11 @@ end
 
 local function UpdateDarkTooltips()
     tooltipCacheTick = tooltipCacheTick + 1
-    if not tooltipCache or tooltipCacheTick >= 5 then
+    -- OPTIMISATION : re-scan complet de _G toutes les 12,5 s
+    -- (au lieu de 2,5 s) ; les infobulles standard sont trouvees
+    -- des le premier scan, seules les nouvelles frames tardees
+    -- attendent ce rafraichissement
+    if not tooltipCache or tooltipCacheTick >= 25 then
         tooltipCache = {}
         tooltipCacheTick = 0
         for k, v in pairs(_G) do
@@ -953,8 +1071,16 @@ local function UpdateDarkTooltips()
     for _, name in ipairs(tooltipCache) do
         local fr = _G[name]
         if fr then
-            DarkenFrameDeep(fr, 0, 2, TOOLTIP_ENTRY)
-            HookTooltipTextures(fr, 0)
+            -- OPTIMISATION : infobulle invisible = rien a faire ;
+            -- les hooks restent en place pour le prochain affichage
+            local oktv, ttvis = pcall(fr.IsVisible, fr)
+            if oktv and ttvis then
+                DarkenFrameDeep(fr, 0, 2, TOOLTIP_ENTRY)
+                -- OPTIMISATION : l'installation des hooks ne se fait
+                -- que pendant l'affichage (les textures presentes
+                -- suffisent ; infobulle cachee = aucun travail)
+                HookTooltipTextures(fr, 0)
+            end
             -- Tooltips d'unite et d'auras : le client utilise l'API
             -- legacy SetBackdrop + SetBackdropBorderColor et peut
             -- re-appliquer la couleur doree a chaque rafraichissement
@@ -1040,6 +1166,43 @@ local function UpdateDarkAuras(entry)
     end
 end
 
+
+-- Tooltip des auras (cadres d'unite) : le client expose une API
+-- OFFICIELLE de style, AuraContainerInbound:SetTooltipNineSlice,
+-- qui definit les couleurs de bordure et de fond de ce tooltip -
+-- c'est elle qui permet d'obtenir la bordure noire qu'aucune
+-- technique de frame Lua ne pouvait atteindre (dessin moteur).
+-- ResetTooltipStyle restaure le style d'origine si on desactive.
+local auraTooltipStyled = false
+local function UpdateAuraTooltipStyle()
+    local inbound = _G["AuraContainerInbound"]
+    if not inbound or type(inbound.SetTooltipNineSlice) ~= "function" then
+        return
+    end
+    if db and db.darkBorders then
+        if not auraTooltipStyled then
+            -- IMPORTANT : appel en syntaxe FONCTION (sans receiver) -
+            -- la methode du client capture deja son conteneur, la
+            -- syntaxe ":" passait la frame en 1er argument et
+            -- l'appel echouait silencieusement
+            local ok = pcall(inbound.SetTooltipNineSlice, {
+                layoutName = "TooltipDefaultLayout",
+                borderColor = CreateColor(0, 0, 0, 1),
+                centerColor = CreateColor(0, 0, 0, 0.9),
+            })
+            if ok then
+                auraTooltipStyled = true
+            end
+        end
+    else
+        if auraTooltipStyled
+            and type(inbound.ResetTooltipStyle) == "function" then
+            auraTooltipStyled = false
+            pcall(function() inbound:ResetTooltipStyle() end)
+        end
+    end
+end
+
 local function UpdateDarkFrames()
     darkTintCount = 0
     local ok, err = pcall(function()
@@ -1049,7 +1212,13 @@ local function UpdateDarkFrames()
             else
                 local fr = _G[entry.name]
                 if fr then
-                    DarkenFrameDeep(fr, 0, 4, entry)
+                    -- OPTIMISATION : on ne traverse que les frames
+                    -- VISIBLES ; une fenetre fermee (carte, guildes,
+                    -- collections...) ne coute plus rien
+                    local okv, vis = pcall(fr.IsVisible, fr)
+                    if okv and vis then
+                        DarkenFrameDeep(fr, 0, 4, entry)
+                    end
                 end
             end
         end
@@ -1058,6 +1227,7 @@ local function UpdateDarkFrames()
     if not ok then
         darkLastError = tostring(err)
     end
+    UpdateAuraTooltipStyle()
 end
 
 -- /puihunt : demasque une frame qui apparait au survol (ex.
@@ -1192,7 +1362,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-17")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-27")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
@@ -1288,6 +1458,7 @@ end
 -- =============================
 local TICK = 0.1
 local elapsedAcc = 0
+local darkTickCounter = 0
 local mainWatcher = CreateFrame("Frame")
 mainWatcher:SetScript("OnUpdate", function(self, elapsed)
     elapsedAcc = elapsedAcc + elapsed
@@ -1333,7 +1504,14 @@ mainWatcher:SetScript("OnUpdate", function(self, elapsed)
     UpdateLeaveButton()
     UpdateSideBars(ctx)
     UpdateDarkBorders()
-    UpdateDarkFrames()
+    -- OPTIMISATION : le dark mode tourne a 2 passages/s (au lieu de
+    -- 10) ; les hooks re-noircissent deja instantanement tout ce que
+    -- le client recolore, la boucle ne sert qu'aux rattrapages
+    darkTickCounter = darkTickCounter + 1
+    if darkTickCounter >= 5 then
+        darkTickCounter = 0
+        UpdateDarkFrames()
+    end
 
     -- Fix furtif : tente l'installation tant qu'elle n'a pas reussi
     -- (barre/boutons pas encore crees, ou combat en cours) ;
