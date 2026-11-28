@@ -676,6 +676,24 @@ local DARK_FRAMES = {
     -- meme modele NineSlice + Bg + TopTileStreaks que les autres menus
     { name = "ChannelFrame", allowBackground = true, unnamedDepth = -1 },
     { name = "SocialUIFrame", allowBackground = true, unnamedDepth = -1 },
+    -- Sacs : ContainerFrame1-11 (version dispatchee, selon le nombre
+    -- de sacs equipes) + ContainerFrameCombinedBags (option sac
+    -- combine). Les frames inexistantes selon l'option sont
+    -- simplement absentes de _G : aucun risque d'erreur, la boucle
+    -- les ignore (if fr then). Les emplacements d'objets ne sont
+    -- pas touches (filtre "Button" de la descente)
+    { name = "ContainerFrameCombinedBags", allowBackground = true, unnamedDepth = -1 },
+    { name = "ContainerFrame1", allowBackground = true, unnamedDepth = -1 },
+    { name = "ContainerFrame2", allowBackground = true, unnamedDepth = -1 },
+    { name = "ContainerFrame3", allowBackground = true, unnamedDepth = -1 },
+    { name = "ContainerFrame4", allowBackground = true, unnamedDepth = -1 },
+    { name = "ContainerFrame5", allowBackground = true, unnamedDepth = -1 },
+    { name = "ContainerFrame6", allowBackground = true, unnamedDepth = -1 },
+    { name = "ContainerFrame7", allowBackground = true, unnamedDepth = -1 },
+    { name = "ContainerFrame8", allowBackground = true, unnamedDepth = -1 },
+    { name = "ContainerFrame9", allowBackground = true, unnamedDepth = -1 },
+    { name = "ContainerFrame10", allowBackground = true, unnamedDepth = -1 },
+    { name = "ContainerFrame11", allowBackground = true, unnamedDepth = -1 },
     -- Boutons de la fenetre de chat (defilement, menu, canaux) :
     -- leurs textures nommees sont teintees, les icones internes
     -- sont protegees par le filtre de contenu
@@ -1426,7 +1444,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-31")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-32")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
