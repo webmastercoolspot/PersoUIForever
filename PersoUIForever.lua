@@ -559,6 +559,26 @@ end
 -- NB : "Text" est volontairement ABSENT : le vrai texte est fait de
 -- fontstrings (pas de textures), et ce mot-cle excluait a tort les
 -- textures de bordure des tooltips nommees "GameTooltipTexture1..30"
+-- Icones protegees par fileID (identifiees par /puitrace) : les
+-- icones rondes 42x42 du panneau raid (roles, fleche, ready check)
+-- et du LFG ne peuvent pas etre separees de l'art de bordure par
+-- la taille ; leur fileID est un identifiant stable
+local DARK_PROTECT_FILEIDS = {
+    -- icones rondes du panneau raid (roles, fleche, ready check)
+    [8268365] = true,
+    [8508140] = true,
+    -- icones de marqueurs de monde et cases a cocher (trace)
+    [5524932] = true,
+    [130751] = true,
+    [130752] = true,
+    [130753] = true,
+    [130754] = true,
+    [130755] = true,
+    -- icone options (engrenage, trace)
+    [374215] = true,
+    [374216] = true,
+}
+
 local DARK_EXCLUDES = {
     "Icon", "Portrait", "Fill", "Background", "Overlay", "Highlight",
     "Thumb", "Mask", "Health", "Mana", "Power", "Absorb",
@@ -694,6 +714,14 @@ local DARK_FRAMES = {
     { name = "ContainerFrame9", allowBackground = true, unnamedDepth = -1 },
     { name = "ContainerFrame10", allowBackground = true, unnamedDepth = -1 },
     { name = "ContainerFrame11", allowBackground = true, unnamedDepth = -1 },
+    -- Panneau de gestion de groupe/raid (fstack :
+    -- CompactRaidFrameManager + .DisplayFrame + .Background nommee)
+    -- Panneau raid : la trace a revele que l'art 222x275 du panneau
+    -- (bordure doree, fileID 8430628, ratio 0.81 quasi carre) etait
+    -- protege A TORT par le filtre de forme (pris pour une icone) ;
+    -- noShapeCheck desactive ce filtre, bigOnly protege toujours les
+    -- petites icones et la liste de fileID les rondes (roles, etc.)
+    { name = "CompactRaidFrameManager", allowBackground = true, unnamedDepth = 1, bigOnly = true, noShapeCheck = true, descendButtons = true, descendBars = true, excludeKeywords = { "ToggleButton" } },
     -- Boutons de la fenetre de chat (defilement, menu, canaux) :
     -- leurs textures nommees sont teintees, les icones internes
     -- sont protegees par le filtre de contenu
@@ -805,6 +833,13 @@ local function DarkenFrameTextures(fr, depth, entry)
                 darkTintCount = darkTintCount + 1
                 return
             end
+            -- Icones protegees par fileID (roles, fleches, ready check)
+            local okp, tid = pcall(region.GetTexture, region)
+            if okp and type(tid) == "number"
+                and DARK_PROTECT_FILEIDS[tid] then
+                darkTintCount = darkTintCount + 1
+                return
+            end
             region:SetVertexColor(0, 0, 0)
         else
             region:SetVertexColor(1, 1, 1)
@@ -840,16 +875,40 @@ local function DarkenFrameTextures(fr, depth, entry)
         else
             local content = IsContentTexture(region,
                 not entry.noShapeCheck, false)
-            -- entry.bigOnly : ne teinter que les GRANDES textures sans
-            -- nom (l'art de bordure, taille du bouton) ; les petites
-            -- (icones internes sans nom) sont protegees
+            -- entry.excludeKeywords : les textures sans nom d'une
+            -- frame dont le NOM contient un de ces mots restent
+            -- intactes (ex. ToggleButton du panneau raid, dont l'art
+            -- 16x35 porte le meme fileID que l'art du panneau : le
+            -- fileID seul ne peut pas les separer)
+            if not content and entry.excludeKeywords then
+                local okpn, pn = pcall(function()
+                    return fr:GetName()
+                end)
+                if okpn and type(pn) == "string" then
+                    for _, kw in ipairs(entry.excludeKeywords) do
+                        if pn:find(kw, 1, true) then
+                            content = true
+                            break
+                        end
+                    end
+                end
+            end
+            -- entry.bigOnly : teinter les GRANDES textures sans nom
+            -- (art de bordure, taille du bouton) ET les bandes de
+            -- bordure fines mais longues (edges NineSlice, ex. 200x10) ;
+            -- seules les petites icones carrees (petites dans les
+            -- DEUX dimensions) restent protegees
             if entry.bigOnly and not content then
                 local okS, tw, th = pcall(function()
                     return region:GetWidth(), region:GetHeight()
                 end)
-                if okS and type(tw) == "number" and type(th) == "number"
-                    and (tw < 20 or th < 20) then
-                    content = true
+                if okS and type(tw) == "number" and type(th) == "number" then
+                    local big = tw >= 26 and th >= 26
+                    local strip = (tw >= 24 and th < 20)
+                        or (th >= 24 and tw < 20)
+                    if not (big or strip) then
+                        content = true
+                    end
                 end
             end
             if not content and maxLevel then
@@ -909,6 +968,8 @@ local function DarkenFrameDeep(fr, depth, maxDepth, entry)
                 if cn:find(kw, 1, true) then
                     if kw == "Button" and entry.descendButtons then
                         -- descente autorisee pour cette entree
+                    elseif kw == "Bar" and entry.descendBars then
+                        -- descente autorisee (ex. TitleBar d'un panneau)
                     else
                         skip = true
                         break
@@ -1230,6 +1291,42 @@ local function UpdateAuraTooltipStyle()
     end
 end
 
+-- Resolution d'une frame de DARK_FRAMES : d'abord _G (cas normal),
+-- sinon recherche parmi les enfants directs d'UIParent - certaines
+-- frames du client (ex. CompactRaidFrameManager) ne sont PAS
+-- exposees en global mais portent bien leur nom (fstack). Les echecs
+-- sont comptes et re-essayes toutes les 2,5 s (appels a 10 Hz)
+-- pour attraper les frames creees tardivement
+local darkFrameCache = {}
+local darkFrameFail = {}
+local function ResolveDarkFrame(entry)
+    local fr = _G[entry.name]
+    if fr then return fr end
+    local cached = darkFrameCache[entry.name]
+    if cached then
+        local okn, cn = pcall(function() return cached:GetName() end)
+        if okn and cn == entry.name then return cached end
+        darkFrameCache[entry.name] = nil
+    end
+    local fails = (darkFrameFail[entry.name] or 0) + 1
+    if fails < 25 then
+        darkFrameFail[entry.name] = fails
+        return nil
+    end
+    darkFrameFail[entry.name] = 0
+    local ok, kids = pcall(function() return { UIParent:GetChildren() } end)
+    if ok and kids then
+        for _, c in ipairs(kids) do
+            local okn, cn = pcall(function() return c:GetName() end)
+            if okn and type(cn) == "string" and cn == entry.name then
+                darkFrameCache[entry.name] = c
+                return c
+            end
+        end
+    end
+    return nil
+end
+
 local onShowHooked = {}
 
 -- Fenetres de menu : suivi de "fraicheur". Le client cree le
@@ -1243,7 +1340,7 @@ local function UpdateMenuFreshness()
     if not (db and db.darkBorders) then return end
     for _, entry in ipairs(DARK_FRAMES) do
         if entry.unnamedDepth == -1 then
-            local fr = _G[entry.name]
+            local fr = ResolveDarkFrame(entry)
             if fr then
                 local okv, vis = pcall(fr.IsVisible, fr)
                 if okv and vis then
@@ -1276,7 +1373,7 @@ local function UpdateDarkFrames()
             if entry.auraMode then
                 UpdateDarkAuras(entry)
             else
-                local fr = _G[entry.name]
+                local fr = ResolveDarkFrame(entry)
                 if fr then
                     -- Fenetres de menu (unnamedDepth = -1) : hook
                     -- OnShow installe des le chargement - a la
@@ -1444,7 +1541,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-32")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-42")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
@@ -1455,6 +1552,147 @@ SlashCmdList.PERSOIDARK = function()
     end
     if darkLastError then
         print("|cffff0000[PersoUIForever]|r Erreur : " .. darkLastError)
+    end
+end
+
+-- /puitrace <FrameName> : diagnostic pousse - dump les regions et
+-- enfants d'une frame avec NOM, TAILLE et texture/atlas, pour
+-- identifier precisement l'art de bordure et les icones quand le
+-- filtrage automatique ne suffit pas. Resolution comme le dark mode :
+-- _G d'abord, puis enfants directs d'UIParent
+SLASH_PERSOUITRACE1 = "/puitrace"
+SlashCmdList.PERSOUITRACE = function(msg)
+    local name = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then
+        print("|cff00ff00[PersoUIForever]|r Utilisation : /puitrace CompactRaidFrameManager")
+        return
+    end
+    local fr = _G[name]
+    if not fr then
+        local ok, kids = pcall(function() return { UIParent:GetChildren() } end)
+        if ok and kids then
+            for _, c in ipairs(kids) do
+                local okn, cn = pcall(function() return c:GetName() end)
+                if okn and type(cn) == "string" and cn == name then
+                    fr = c
+                    break
+                end
+            end
+        end
+    end
+    if not fr then
+        print("|cffff0000[PersoUIForever]|r Frame introuvable : " .. name)
+        return
+    end
+    local lines = 0
+    local function dump(f, depth)
+        if not f or depth > 4 or lines > 150 then return end
+        local okn, fn = pcall(function() return f:GetName() end)
+        fn = (okn and type(fn) == "string" and fn) or "(sans nom)"
+        local okr, regions = pcall(function() return { f:GetRegions() } end)
+        if okr and regions then
+            for _, r in ipairs(regions) do
+                if lines > 150 then return end
+                local okt, cls = pcall(function() return r:GetObjectType() end)
+                cls = (okt and cls) or "?"
+                local okn2, rn = pcall(function() return r:GetName() end)
+                rn = (okn2 and type(rn) == "string" and rn) or "(sans nom)"
+                local info = ""
+                if cls == "Texture" then
+                    local okw, w, h = pcall(function()
+                        return r:GetWidth(), r:GetHeight()
+                    end)
+                    if okw and w and h then
+                        info = info .. string.format(" %.0fx%.0f", w, h)
+                    end
+                    local okv, vr, vg, vb = pcall(function()
+                        return r:GetVertexColor()
+                    end)
+                    if okv and vr ~= nil then
+                        if vr < 0.05 and vg < 0.05 and vb < 0.05 then
+                            info = info .. " [teint]"
+                        else
+                            info = info .. string.format(
+                                " [couleur %.2f,%.2f,%.2f]", vr, vg, vb)
+                        end
+                    end
+                    local okp, path = pcall(function() return r:GetTexture() end)
+                    if okp and type(path) == "string" then
+                        info = info .. " " .. path:sub(-40)
+                    elseif okp and type(path) == "number" then
+                        info = info .. " fileID:" .. tostring(path)
+                    else
+                        local oka, at = pcall(function() return r:GetAtlas() end)
+                        if oka and type(at) == "string" then
+                            info = info .. " atlas:" .. at
+                        end
+                    end
+                end
+                print(string.format("|cffffff00[trace]|r %s%s (%s)%s",
+                    string.rep("  ", depth), rn, cls, info))
+                lines = lines + 1
+            end
+        end
+        local okc, kids2 = pcall(function() return { f:GetChildren() } end)
+        if okc and kids2 then
+            for _, c in ipairs(kids2) do
+                if lines > 150 then return end
+                local okn3, cn = pcall(function() return c:GetName() end)
+                cn = (okn3 and type(cn) == "string" and cn) or "(sans nom)"
+                print(string.format("|cff00ffff[trace]|r %s> %s (frame)",
+                    string.rep("  ", depth), cn))
+                lines = lines + 1
+                dump(c, depth + 1)
+            end
+        end
+    end
+    print("|cff00ff00[PersoUIForever]|r Trace de " .. name .. " :")
+    dump(fr, 0)
+    print("|cff00ff00[PersoUIForever]|r Fin (" .. lines .. " lignes)")
+end
+
+-- /puifixdark <FrameName> : experience - teinte TOUT le sous-arbre
+-- (textures nommees et sans nom, toutes tailles) pour localiser une
+-- bordure rebelle : si elle devient noire, elle vit dans ce
+-- sous-arbre ; si elle reste doree, elle est ailleurs
+SLASH_PERSOIFIXDARK1 = "/puifixdark"
+SlashCmdList.PERSOIFIXDARK = function(msg)
+    local name = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then
+        print("|cff00ff00[PersoUIForever]|r Utilisation : /puifixdark CompactRaidFrameManager")
+        return
+    end
+    local fr = _G[name]
+    if not fr then
+        local ok, kids = pcall(function() return { UIParent:GetChildren() } end)
+        if ok and kids then
+            for _, c in ipairs(kids) do
+                local okn, cn = pcall(function() return c:GetName() end)
+                if okn and type(cn) == "string" and cn == name then
+                    fr = c
+                    break
+                end
+            end
+        end
+    end
+    if not fr then
+        print("|cffff0000[PersoUIForever]|r Frame introuvable : " .. name)
+        return
+    end
+    local entry = {
+        allowBackground = true,
+        unnamedDepth = 4,
+        noShapeCheck = true,
+        descendButtons = true,
+        descendBars = true,
+    }
+    local ok, err = pcall(function()
+        DarkenFrameDeep(fr, 0, 4, entry)
+    end)
+    if ok then
+        print("|cff00ff00[PersoUIForever]|r Teinte forcee appliquee a " .. name)
+    else
+        print("|cffff0000[PersoUIForever]|r Erreur : " .. tostring(err))
     end
 end
 
