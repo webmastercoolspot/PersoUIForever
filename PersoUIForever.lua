@@ -1252,11 +1252,21 @@ local function UpdateDarkAuras(entry)
         local ok, nt = pcall(b.GetNormalTexture, b)
         if ok and nt then
             if db.darkBorders then
-                nt:SetVertexColor(0, 0, 0)
+                -- OPTIMISATION : pas de re-teinte si deja noir
+                -- (meme regle que Tint) ; le client ne recolore
+                -- les auras qu'a leur apparition, la boucle ne
+                -- sert qu'aux rattrapages
+                local okc, cr, cg, cb = pcall(nt.GetVertexColor, nt)
+                if okc and cr == 0 and cg == 0 and cb == 0 then
+                    darkTintCount = darkTintCount + 1
+                else
+                    nt:SetVertexColor(0, 0, 0)
+                    darkTintCount = darkTintCount + 1
+                end
             else
                 nt:SetVertexColor(1, 1, 1)
+                darkTintCount = darkTintCount + 1
             end
-            darkTintCount = darkTintCount + 1
         end
     end
 end
@@ -1306,6 +1316,8 @@ end
 -- pour attraper les frames creees tardivement
 local darkFrameCache = {}
 local darkFrameFail = {}
+local darkScanCache = nil
+local darkScanCacheAt = 0
 local function ResolveDarkFrame(entry)
     local fr = _G[entry.name]
     if fr then return fr end
@@ -1316,20 +1328,37 @@ local function ResolveDarkFrame(entry)
         darkFrameCache[entry.name] = nil
     end
     local fails = (darkFrameFail[entry.name] or 0) + 1
-    if fails < 25 then
+    if fails < 50 then
         darkFrameFail[entry.name] = fails
         return nil
     end
     darkFrameFail[entry.name] = 0
-    local ok, kids = pcall(function() return { UIParent:GetChildren() } end)
-    if ok and kids then
-        for _, c in ipairs(kids) do
-            local okn, cn = pcall(function() return c:GetName() end)
-            if okn and type(cn) == "string" and cn == entry.name then
-                darkFrameCache[entry.name] = c
-                return c
+    -- OPTIMISATION : un SEUL scan d'UIParent partage entre toutes
+    -- les entrees manquantes, reconstruit au maximum toutes les
+    -- 5 s (au lieu d'un scan par entree toutes les 2,5 s : avec
+    -- 10+ sacs absents en mode combine, c'etait un poste notable)
+    if not darkScanCache
+        or (GetTime() - darkScanCacheAt) > 5 then
+        darkScanCache = {}
+        darkScanCacheAt = GetTime()
+        local ok, kids = pcall(function()
+            return { UIParent:GetChildren() }
+        end)
+        if ok and kids then
+            for _, c in ipairs(kids) do
+                local okn, cn = pcall(function()
+                    return c:GetName()
+                end)
+                if okn and type(cn) == "string" and cn ~= "" then
+                    darkScanCache[cn] = c
+                end
             end
         end
+    end
+    local found = darkScanCache[entry.name]
+    if found then
+        darkFrameCache[entry.name] = found
+        return found
     end
     return nil
 end
@@ -1548,7 +1577,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-43")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-44")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
@@ -1840,7 +1869,7 @@ mainWatcher:SetScript("OnUpdate", function(self, elapsed)
     -- 10) ; les hooks re-noircissent deja instantanement tout ce que
     -- le client recolore, la boucle ne sert qu'aux rattrapages
     darkTickCounter = darkTickCounter + 1
-    if darkTickCounter >= 5 then
+    if darkTickCounter >= 10 then
         darkTickCounter = 0
         UpdateDarkFrames()
     end
