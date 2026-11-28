@@ -714,6 +714,13 @@ local DARK_FRAMES = {
     { name = "ContainerFrame9", allowBackground = true, unnamedDepth = -1 },
     { name = "ContainerFrame10", allowBackground = true, unnamedDepth = -1 },
     { name = "ContainerFrame11", allowBackground = true, unnamedDepth = -1 },
+    -- Fenetres complementaires (fstack) : macros, panneau des
+    -- parametres, gestion des addons, assistance/GM, mode edition
+    { name = "MacroFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "SettingsPanel", allowBackground = true, unnamedDepth = -1 },
+    { name = "AddonList", allowBackground = true, unnamedDepth = -1 },
+    { name = "HelpFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "EditModeManagerFrame", allowBackground = true, unnamedDepth = -1 },
     -- Panneau de gestion de groupe/raid (fstack :
     -- CompactRaidFrameManager + .DisplayFrame + .Background nommee)
     -- Panneau raid : la trace a revele que l'art 222x275 du panneau
@@ -1541,7 +1548,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-42")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-43")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
