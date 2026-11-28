@@ -671,6 +671,11 @@ local DARK_FRAMES = {
     -- descendButtons pour teinter aussi les boutons du menu
     -- (Options, Deconnexion, Quitter...)
     { name = "GameMenuFrame", allowBackground = true, unnamedDepth = -1, descendButtons = true },
+    -- Fenetres ouvertes par les boutons du chat et le bouton Social
+    -- (fstack) : canaux (ChannelFrame) et Social (SocialUIFrame),
+    -- meme modele NineSlice + Bg + TopTileStreaks que les autres menus
+    { name = "ChannelFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "SocialUIFrame", allowBackground = true, unnamedDepth = -1 },
     -- Boutons de la fenetre de chat (defilement, menu, canaux) :
     -- leurs textures nommees sont teintees, les icones internes
     -- sont protegees par le filtre de contenu
@@ -1421,7 +1426,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-30")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-31")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
