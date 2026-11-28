@@ -667,6 +667,10 @@ local DARK_FRAMES = {
     { name = "LFGListingFrame", allowBackground = true, unnamedDepth = -1 },
     { name = "CommunitiesFrame", allowBackground = true, unnamedDepth = -1 },
     { name = "WorldMapFrame", allowBackground = true, unnamedDepth = -1 },
+    -- Menu d'echap (fstack : GameMenuFrame.Border.Bg / .TopEdge) ;
+    -- descendButtons pour teinter aussi les boutons du menu
+    -- (Options, Deconnexion, Quitter...)
+    { name = "GameMenuFrame", allowBackground = true, unnamedDepth = -1, descendButtons = true },
     -- Boutons de la fenetre de chat (defilement, menu, canaux) :
     -- leurs textures nommees sont teintees, les icones internes
     -- sont protegees par le filtre de contenu
@@ -1203,6 +1207,45 @@ local function UpdateAuraTooltipStyle()
     end
 end
 
+local onShowHooked = {}
+
+-- Fenetres de menu : suivi de "fraicheur". Le client cree le
+-- contenu de ces fenetres PARESSEUSEMENT a la premiere ouverture
+-- (NineSlice, pages) : le hook OnShow tire trop tot. Des qu'une
+-- fenetre de menu devient visible, on la teint IMMEDIATEMENT a
+-- chaque tick (10 Hz) pendant 0,3 s pour rattraper le contenu
+-- cree en retard, puis elle ne coute plus rien (compteur = 0)
+local menuFresh = {}
+local function UpdateMenuFreshness()
+    if not (db and db.darkBorders) then return end
+    for _, entry in ipairs(DARK_FRAMES) do
+        if entry.unnamedDepth == -1 then
+            local fr = _G[entry.name]
+            if fr then
+                local okv, vis = pcall(fr.IsVisible, fr)
+                if okv and vis then
+                    local fresh = menuFresh[entry.name]
+                    if fresh == nil then
+                        -- premiere apparition depuis l'ouverture :
+                        -- demarrer la periode de teinte intensive
+                        menuFresh[entry.name] = 3
+                        fresh = 3
+                    end
+                    if fresh > 0 then
+                        menuFresh[entry.name] = fresh - 1
+                        pcall(function()
+                            DarkenFrameDeep(fr, 0, 4, entry)
+                        end)
+                    end
+                else
+                    -- fenetree fermee : reinitialise le compteur
+                    menuFresh[entry.name] = nil
+                end
+            end
+        end
+    end
+end
+
 local function UpdateDarkFrames()
     darkTintCount = 0
     local ok, err = pcall(function()
@@ -1212,6 +1255,22 @@ local function UpdateDarkFrames()
             else
                 local fr = _G[entry.name]
                 if fr then
+                    -- Fenetres de menu (unnamedDepth = -1) : hook
+                    -- OnShow installe des le chargement - a la
+                    -- premiere ouverture apres un reload, la teinte
+                    -- est appliquee IMMEDIATEMENT au lieu d'attendre
+                    -- le prochain passage de la boucle (2 Hz)
+                    if entry.unnamedDepth == -1
+                        and not onShowHooked[entry.name] then
+                        onShowHooked[entry.name] = true
+                        pcall(function()
+                            fr:HookScript("OnShow", function(self)
+                                if db and db.darkBorders then
+                                    DarkenFrameDeep(self, 0, 4, entry)
+                                end
+                            end)
+                        end)
+                    end
                     -- OPTIMISATION : on ne traverse que les frames
                     -- VISIBLES ; une fenetre fermee (carte, guildes,
                     -- collections...) ne coute plus rien
@@ -1362,7 +1421,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-27")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-30")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
@@ -1504,6 +1563,11 @@ mainWatcher:SetScript("OnUpdate", function(self, elapsed)
     UpdateLeaveButton()
     UpdateSideBars(ctx)
     UpdateDarkBorders()
+    -- Fenetres de menu : teinte intensive (10 Hz) pendant les
+    -- 0,3 s suivant leur ouverture - le contenu cree paresseusement
+    -- par le client est rattrape immediatement, plus de delai a la
+    -- premiere ouverture
+    UpdateMenuFreshness()
     -- OPTIMISATION : le dark mode tourne a 2 passages/s (au lieu de
     -- 10) ; les hooks re-noircissent deja instantanement tout ce que
     -- le client recolore, la boucle ne sert qu'aux rattrapages
