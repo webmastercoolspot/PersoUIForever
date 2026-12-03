@@ -160,6 +160,12 @@ local SIDE_BARS = {
     { frame = "MultiBar7",            buttons = "MultiBar7Button",          key = "hideBar7" },
 }
 
+-- Cache des alphas appliquees (optimisation dark-83) : SetAlpha
+-- n'est appele QUE si la valeur cible change ; le cache stocke
+-- aussi l'objet frame pour s'invalider si le client recree la
+-- barre sous le meme nom
+local barAlphaCache = {}
+
 -- Applique l'etat des barres d'action.
 -- ctx contient les tests partages (pickup, grimoire, metiers, vehicule),
 -- calcules UNE fois par passage : le survol seul reste par barre.
@@ -170,6 +176,7 @@ local function UpdateSideBars(ctx)
             fr = FindBar()
         end
         if fr then
+            local target
             if db[entry.key] then
                 -- Masquee par defaut ; allume au survol (barre ou boutons),
                 -- quand le curseur porte un skill/macro (pour deposer),
@@ -181,14 +188,19 @@ local function UpdateSideBars(ctx)
                 if entry.vehicle and ctx.vehicle then
                     show = true
                 end
-                if show then
-                    fr:SetAlpha(1)
-                else
-                    fr:SetAlpha(0)
-                end
+                target = show and 1 or 0
             else
                 -- Option desactivee : barre toujours visible et neutre
-                fr:SetAlpha(1)
+                target = 1
+            end
+            -- OPTIMISATION : API appelee seulement si la valeur
+            -- cible change (avant : ~8 SetAlpha/s meme a l'arret)
+            local cached = barAlphaCache[entry.frame]
+            if not cached or cached.alpha ~= target
+                or cached.frame ~= fr then
+                fr:SetAlpha(target)
+                barAlphaCache[entry.frame] =
+                    { alpha = target, frame = fr }
             end
         end
     end
@@ -362,9 +374,25 @@ local function ScaleCCLoC(auras)
     if unitFrame then pcall(PlaceCC, unitFrame) end
 end
 
--- Applique le fix (ou la restauration) a une nameplate
-local function ApplyCC(unitFrame)
+-- Throttle par plaque (optimisation dark-83) : le client
+-- repositionne ses nameplates en continu pendant le deplacement,
+-- chaque UpdateAnchors declenchait une reapplication complete -
+-- 5 reapplications/s par plaque suffisent pour que l'icone reste
+-- collee ; table en cles faibles (les plates vivent et meurent)
+local ccLastApply = setmetatable({}, { __mode = "k" })
+
+-- Applique le fix (ou la restauration) a une nameplate.
+-- force = true : ignore le throttle (nouvelle plaque, badge,
+-- changement d'option) ; force = false (hook UpdateAnchors) :
+-- limite a 5 fois/s par plaque
+local function ApplyCC(unitFrame, force)
     if db and db.ccFix then
+        if not force then
+            local last = ccLastApply[unitFrame]
+            local now = GetTime()
+            if last and (now - last) < 0.2 then return end
+            ccLastApply[unitFrame] = now
+        end
         pcall(PlaceCC, unitFrame)
         pcall(ScaleCCLoC, unitFrame.AurasFrame)
     else
@@ -379,7 +407,10 @@ local function HookCC(unitFrame)
     -- Blizzard repositionne les nameplates regulierement :
     -- on re-applique apres chaque mise en page
     if unitFrame.UpdateAnchors then
-        hooksecurefunc(unitFrame, "UpdateAnchors", ApplyCC)
+        -- throttled : les repositionnements en rafale pendant le
+        -- deplacement sont limites a 5/s par plaque
+        hooksecurefunc(unitFrame, "UpdateAnchors",
+            function(uf) ApplyCC(uf, false) end)
     end
 
     local auras = unitFrame.AurasFrame
@@ -392,8 +423,8 @@ local function HookCC(unitFrame)
     -- Le badge de niveau apparait/disparait : recalculer la position
     local badge = unitFrame.PlayerLevelDiffFrame
     if badge then
-        badge:HookScript("OnShow", function() pcall(ApplyCC, unitFrame) end)
-        badge:HookScript("OnHide", function() pcall(ApplyCC, unitFrame) end)
+        badge:HookScript("OnShow", function() pcall(ApplyCC, unitFrame, true) end)
+        badge:HookScript("OnHide", function() pcall(ApplyCC, unitFrame, true) end)
     end
 end
 
@@ -402,7 +433,7 @@ local function OnPlateFrame(plate)
     local unitFrame = plate.UnitFrame
     if not unitFrame then return end
     HookCC(unitFrame)
-    ApplyCC(unitFrame)
+    ApplyCC(unitFrame, true)
 end
 
 -- Applique le fix (ou la restauration) a toutes les nameplates actives
@@ -411,7 +442,7 @@ local function ApplyCCToAllPlates()
     if not ok then return end
     for _, plate in ipairs(plates or {}) do
         if plate.UnitFrame and not (plate.IsForbidden and plate:IsForbidden()) then
-            ApplyCC(plate.UnitFrame)
+            ApplyCC(plate.UnitFrame, true)
         end
     end
 end
@@ -2015,7 +2046,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-82")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-83")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
@@ -2303,11 +2334,12 @@ SlashCmdList.PERSOUIDUMP = function(msg)
 end
 
 -- =============================
--- Boucle principale (cadencee a 10 passages par seconde : largement
--- suffisant pour un survol, et divise la charge CPU par ~6 par
--- rapport a un passage par frame)
+-- Boucle principale : 5 Hz (optimisation dark-83 : la charge de
+-- base est encore divisee par 2 ; le survol des barres reagissent
+-- en 200 ms, imperceptible a la souris). La boucle dark garde SA
+-- cadence : compteur passe de 10 a 5 ticks = toujours 1 Hz
 -- =============================
-local TICK = 0.1
+local TICK = 0.2
 local elapsedAcc = 0
 local darkTickCounter = 0
 -- table de contexte reutilisee a chaque tick (voir OnUpdate)
@@ -2366,7 +2398,7 @@ mainWatcher:SetScript("OnUpdate", function(self, elapsed)
     -- 10) ; les hooks re-noircissent deja instantanement tout ce que
     -- le client recolore, la boucle ne sert qu'aux rattrapages
     darkTickCounter = darkTickCounter + 1
-    if darkTickCounter >= 10 then
+    if darkTickCounter >= 5 then
         darkTickCounter = 0
         UpdateDarkFrames()
     end
