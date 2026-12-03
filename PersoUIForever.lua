@@ -174,7 +174,7 @@ local function UpdateSideBars(ctx)
                 -- Masquee par defaut ; allume au survol (barre ou boutons),
                 -- quand le curseur porte un skill/macro (pour deposer),
                 -- ou quand le grimoire / les metiers sont ouverts ;
-                -- la barre principale s'allume aussi en vehicule (quête)
+                -- la barre principale s'allume aussi en vehicule (quÃªte)
                 local show = ctx.pickup
                     or IsMouseOverBar(fr, entry.buttons)
                     or ctx.spells or ctx.profs
@@ -212,7 +212,13 @@ local function ApplyFpsVisibility()
         if fr.IsShown and not fr:IsShown() then
             pcall(fr.Show, fr)
         end
-        ApplyFpsPosition()
+        -- OPTIMISATION : ancrage UNIQUE (le drapeau fpsPositioned
+        -- est remis a false par les options quand la position
+        -- change) - avant, ClearAllPoints+SetPoint tournaient a
+        -- chaque tick, 10 fois par seconde
+        if not fpsPositioned then
+            ApplyFpsPosition()
+        end
     else
         -- Option desactivee : on cache le compteur et on rend la main a Ctrl+R
         if fr.IsShown and fr:IsShown() then
@@ -577,6 +583,11 @@ local DARK_PROTECT_FILEIDS = {
     -- icone options (engrenage, trace)
     [374215] = true,
     [374216] = true,
+    -- flash jaune de l'etat charge des points de combo (trace PRD)
+    [137012] = true,
+    -- crest de faction / logo PVP Alliance du cadre joueur
+    -- (trace /puitrace PlayerFrame : 40x40 [couleur] fileID 5171843)
+    [5171843] = true,
 }
 
 local DARK_EXCLUDES = {
@@ -635,7 +646,17 @@ end
 -- loin dans AuraContainer, les icones etant protegees par la
 -- detection carree IsContentTexture).
 local DARK_FRAMES = {
-    { name = "PlayerFrame" },
+    -- PlayerFrame : traitement etendu (fstack) - les ressources de
+    -- classe peuvent vivre sous PlayerFrameContentContextual, pas
+    -- seulement dans ComboFrame ; memes regles que ComboFrame :
+    -- anneaux (fileID 4902602, 8474117) forces par tintFileIds,
+    -- hook anti-pulsation, portee 6 niveaux
+    -- Retour au traitement leger d'origine : l'extension profonde
+    -- (dark-70) ne contribuait pas aux orbes (elles vivent dans
+    -- ComboFrame) et creait le bug du logo PvP ; la regle de
+    -- protection 8036209 reste en place par securite
+    { name = "PlayerFrame",
+      namedExcludes = { "PVP", "Faction", "Alliance", "Horde" } },
     { name = "TargetFrame" },
     { name = "FocusFrame" },
     { name = "MicroMenu" },
@@ -714,6 +735,43 @@ local DARK_FRAMES = {
     { name = "ContainerFrame9", allowBackground = true, unnamedDepth = -1 },
     { name = "ContainerFrame10", allowBackground = true, unnamedDepth = -1 },
     { name = "ContainerFrame11", allowBackground = true, unnamedDepth = -1 },
+    -- Ressources personnelles (fstack) : HealthBarsContainer,
+    -- ClassFrameContainer, PowerBar. ATTENTION : les textures nommees
+    -- y sont fonctionnelles - namedExcludes protege les indicateurs
+    -- de classe charges (Charged, SlashFB), les glows, le feedback
+    -- de la power bar et la perte de vie temporaire ; les fonds
+    -- d'habillage (BGActive/BGInactive/BGShadow) passent en noir ;
+    -- le contenu sans nom (remplissages des barres) est protege
+    -- unnamedDepth = 3 : atteint les bordures SANS NOM des barres
+    -- et des orbes ; les remplissages sont proteges par le mecanisme
+    -- GetStatusBarTexture. Les ANNEAUX par defaut (beige) des points
+    -- de combo sont teints (ChargedFrameInactive, SlashFBUncharged),
+    -- les textures d'ETAT CHARGE restent colorees pour garder le
+    -- point visible quand il se charge (ChargedFrameActive,
+    -- SlashFBCharged, glows)
+    { name = "PersonalResourceDisplayFrame", allowBackground = true,
+      unnamedDepth = 5,
+      namedExcludes = { "ChargedFrameActive", "SlashFBCharged",
+                        "Glow", "Feedback", "Loss", "healthBar" },
+      tintFileIds = { [4902602] = true, [8474117] = true },
+      maxDepth = 6, hookUnnamed = true },
+    -- LootFrame (fstack : LootFrame.NineSlice) : la fenetre de
+    -- butin - bordures NineSlice modernes gerees par
+    -- DarkenModernBorder (SetBorderColor + hook anti-recoloration)
+    { name = "LootFrame", allowBackground = true },
+    -- ComboFrame (identifiee par /puihunt) : la frame des points
+    -- de combo, SEPAREE de la PersonalResourceDisplayFrame - c'est
+    -- elle qui dessine les orbes avec l'anneau beige. Traitement
+    -- complet calibre sur la PRD : bordures sans nom teintes, hook
+    -- anti-recoloration (pulsation), flash jaune protege par fileID
+    -- tintFileIds (trace /puitrace) : les pieces 43x43 et 25x25 de
+    -- l'orbe (8474117, 4902602) sont classees "icone" par le
+    -- detecteur de forme (carre >= 24) alors que ce sont les
+    -- ANNEAUX ; le ciblage par fileID force leur teinte quel que
+    -- soit le verdict de forme
+    { name = "ComboFrame", allowBackground = true, unnamedDepth = 5,
+      maxDepth = 6, hookUnnamed = true, hookNamed = true,
+      tintFileIds = { [4902602] = true, [8474117] = true } },
     -- Fenetres complementaires (fstack) : macros, panneau des
     -- parametres, gestion des addons, assistance/GM, mode edition
     { name = "MacroFrame", allowBackground = true, unnamedDepth = -1 },
@@ -755,7 +813,7 @@ local DARK_FRAMES = {
     -- Prompt (edit box) du chat : sa bordure doree classique est
     -- dessinee par ChatFrame1EditBoxLeft/Mid/Right (fstack),
     -- regions nommees de ChatFrame1EditBox
-    { name = "ChatFrame1EditBox", allowBackground = true, unnamedDepth = 1 },
+    { name = "ChatFrame1EditBox", allowBackground = true, unnamedDepth = 1, hookNamed = true },
     { name = "ChatFrame1Background" },        -- fond de la fenetre de chat
     -- Auras : mode special (auraMode) - on teint la texture "Normal"
     -- de chaque bouton d'aura, qui est par definition sa bordure et
@@ -782,13 +840,50 @@ local DARK_FRAMES = {
     -- bigOnly : le bouton minimize possede 2 textures sans nom
     -- (fstack : MinimizeButton.ac10c370 / .b20e3780) - la bordure
     -- (grande) est teinte, l'icone (petite) reste intacte
-    { name = "DamageMeterSessionWindow1", allowBackground = true, unnamedDepth = 1, bigOnly = true },
-    { name = "DamageMeterSessionWindow2", allowBackground = true, unnamedDepth = 1, bigOnly = true },
+    { name = "DamageMeterSessionWindow1", allowBackground = true, unnamedDepth = 1, bigOnly = true, hookNamed = true },
+    { name = "DamageMeterSessionWindow2", allowBackground = true, unnamedDepth = 1, bigOnly = true, hookNamed = true },
 }
 
 -- Compteur de diagnostic (visible via /puidark)
 local darkTintCount = 0
 local darkLastError = nil
+
+-- Hooks SetVertexColor sur textures : le client ou un addon peut
+-- recolorer une bordure deja teinte (ex. le header du damage meter
+-- se repeint a chaque rafraichissement de donnees) ; le hook
+-- re-noircit instantanement, la boucle 1 Hz ne sert alors plus que
+-- de filet de securite
+-- CLES FAIBLES : les textures mortes (frames recreees par le
+-- client : menus, PRD par combat...) et leurs closures de hook
+-- sont collectees automatiquement - sinon chaque recreation
+-- laissait une entree orpheline et la table croissait sans
+-- limite sur les longues sessions
+local vertexHooked = setmetatable({}, { __mode = "k" })
+local function HookTextureVertex(tex)
+    if not tex or vertexHooked[tex] then return end
+    -- marquee AVANT l'essai pour ne pas repeter un echec a chaque
+    -- passage ; si le hook echoue (client qui refuse les objets
+    -- texture), on n'insiste pas et la boucle reste le filet de
+    -- securite
+    vertexHooked[tex] = "hooked"
+    local okh = pcall(function()
+        hooksecurefunc(tex, "SetVertexColor",
+            function(self, r)
+                -- un hook de methode recoit self en premier ; r est
+                -- la composante ROUGE (nil si appel anormal)
+                if vertexHooked[tex] == "applying" then return end
+                if db and db.darkBorders
+                    and type(r) == "number" and r > 0 then
+                    vertexHooked[tex] = "applying"
+                    pcall(tex.SetVertexColor, tex, 0, 0, 0)
+                    vertexHooked[tex] = "hooked"
+                end
+            end)
+    end)
+    if not okh then
+        vertexHooked[tex] = "failed"
+    end
+end
 
 local function DarkenFrameTextures(fr, depth, entry)
     if not fr or not fr.GetRegions then return end
@@ -847,6 +942,19 @@ local function DarkenFrameTextures(fr, depth, entry)
                 darkTintCount = darkTintCount + 1
                 return
             end
+            -- logo de faction du cadre joueur : MEME fileID que
+            -- l'art du cadre (8036209) mais instance petite
+            -- (< 50 px, logo 38x38 ; etat transitoire 0x0) - la
+            -- boucle teignait le logo a sa creation (taille 0)
+            -- puis il grossissait en restant noir ; on protege
+            -- toutes ses petites instances
+            if okp and type(tid) == "number" and tid == 8036209 then
+                local okS, tw = pcall(region.GetWidth, region)
+                if okS and type(tw) == "number" and tw < 50 then
+                    darkTintCount = darkTintCount + 1
+                    return
+                end
+            end
             region:SetVertexColor(0, 0, 0)
         else
             region:SetVertexColor(1, 1, 1)
@@ -867,8 +975,40 @@ local function DarkenFrameTextures(fr, depth, entry)
                 break
             end
         end
+        -- entry.namedExcludes : exclusions nommees propres a cette
+        -- entree ; utilise pour les ressources personnelles : les
+        -- textures nommees y sont FONCTIONNELLES (indicateurs de
+        -- classe charges, feedback, perte de vie temporaire) et
+        -- ne doivent pas etre teintes
+        if tint and entry.namedExcludes then
+            for _, kw in ipairs(entry.namedExcludes) do
+                if item.rn:find(kw, 1, true) then
+                    tint = false
+                    break
+                end
+            end
+        end
         if tint then
             Tint(item.region)
+            -- entry.hookNamed : hook anti-recoloration instantane
+            -- (pcall : une entree defectueuse ne doit JAMAIS tuer
+            -- la passe dark entiere)
+            if entry.hookNamed then
+                pcall(HookTextureVertex, item.region)
+            end
+        end
+    end
+
+    -- Remplissage des StatusBar : la texture officielle du fill
+    -- (GetStatusBarTexture) n'est JAMAIS une bordure - on la protege
+    -- systematiquement (barre de vie verte, energie, mana...) pour
+    -- ne teinter que les bordures des barres
+    local sbFill = nil
+    if fr.IsObjectType then
+        local oko, isSB = pcall(fr.IsObjectType, fr, "StatusBar")
+        if oko and isSB then
+            local oks, t = pcall(fr.GetStatusBarTexture, fr)
+            if oks and t then sbFill = t end
         end
     end
 
@@ -877,8 +1017,26 @@ local function DarkenFrameTextures(fr, depth, entry)
     -- le calque qui masquerait l'icone : on ne la teint PAS ; les
     -- textures en dessous (la vraie bordure) sont teintes.
     for _, region in ipairs(unnamed) do
-        if depth > unnamedDepth then
+        -- entry.tintFileIds : ciblage par fileID - SEULES ces
+        -- textures sont teintes, a N'IMPORTE QUELLE profondeur
+        -- (depasse la limite unnamedDepth) ; toutes les autres
+        -- textures sans nom restent intactes. Utilise pour les
+        -- orbes de ressources de classe, dont l'art (fileID 4902602
+        -- et 8474117, trace /puitrace) vit plus profond que la
+        -- limite et dont l'etat charge (fileID 137012, jaune) doit
+        -- rester colore
+        local isTarget = false
+        if entry.tintFileIds then
+            local okp, t = pcall(region.GetTexture, region)
+            if okp and type(t) == "number" and entry.tintFileIds[t]
+                and region ~= sbFill then
+                isTarget = true
+            end
+        end
+        if not isTarget and depth > unnamedDepth then
             -- trop profond : interieurs, on ne touche pas
+        elseif not isTarget and region == sbFill then
+            -- remplissage officiel de la barre : protege
         else
             local content = IsContentTexture(region,
                 not entry.noShapeCheck, false)
@@ -924,8 +1082,24 @@ local function DarkenFrameTextures(fr, depth, entry)
                     content = true
                 end
             end
+            -- cible tintFileIds : force la teinte quel que soit le
+            -- verdict des filtres (taille, profondeur, forme) ;
+            -- comportement ADDITIF - les textures non ciblees
+            -- gardent leur traitement d'origine (bordures de
+            -- barres, etc.)
+            if isTarget then
+                content = false
+            end
             if not content then
                 Tint(region)
+                -- entry.hookUnnamed : hook anti-recoloration sur les
+                -- textures SANS NOM (ex. orbes de la PRD : leur
+                -- pulsation re-pose la couleur a chaque frame, la
+                -- boucle 1 Hz perd la course ; le hook re-noircit
+                -- instantanement)
+                if entry.hookUnnamed then
+                    pcall(HookTextureVertex, region)
+                end
             end
         end
     end
@@ -935,7 +1109,7 @@ end
 -- ces fenetres exposent SetBorderColor(r, g, b, a). On l'applique
 -- a chaque passage et on hook pour contrer les re-colorations du
 -- client (technique vue dans l'addon DarkMode concurrent).
-local borderColorHooked = {}
+local borderColorHooked = setmetatable({}, { __mode = "k" })
 local function DarkenModernBorder(fr)
     if not fr or type(fr.SetBorderColor) ~= "function" then return end
     if db and db.darkBorders then
@@ -1004,7 +1178,10 @@ local TOOLTIP_ENTRY = {
 -- 0,5 s pour attraper une infobulle des sa creation au survol.
 local tooltipCache, tooltipCacheTick = nil, 0
 local tooltipHooked = {}
-local vertexHooked = {}
+-- ATTENTION : renommee (etait "vertexHooked") - la double
+-- declaration masquait la table des hooks d'objets pour tout le
+-- code en dessous, /puistate lisait donc la mauvaise table
+local tooltipVertexHooked = {}
 
 -- Hook SetVertexColor sur les textures de bordure des tooltips :
 -- le client re-applique une teinte doree en continu (a chaque
@@ -1027,7 +1204,8 @@ local function HookTooltipTextures(fr, depth)
                     -- nom s'accumulaient sans limite au fil des
                     -- recreations des tooltips dynamiques
                     local key = rn
-                    if key ~= "" and not vertexHooked[key] then
+                    if key ~= ""
+                        and not tooltipVertexHooked[key] then
                         local hooked = pcall(function()
                             hooksecurefunc(r, "SetVertexColor",
                                 function(self, red)
@@ -1042,7 +1220,7 @@ local function HookTooltipTextures(fr, depth)
                                 end)
                         end)
                         if hooked then
-                            vertexHooked[key] = true
+                            tooltipVertexHooked[key] = true
                         end
                     end
                 end
@@ -1082,7 +1260,7 @@ local function OverrideTooltipBackdrop(name, fr)
     pcall(function() fr:SetBackdrop(MY_TT_BACKDROP) end)
     pcall(function() fr:SetBackdropColor(0, 0, 0, 0.85) end)
     -- le client peut re-poser son backdrop dore a tout moment :
-    -- on hook SetBackdrop pour re-poser le nôtre immediatement
+    -- on hook SetBackdrop pour re-poser le nÃ´tre immediatement
     -- apres (garde anti-recursion via le drapeau)
     if not backdropHooked[name] then
         backdropHooked[name] = true
@@ -1103,7 +1281,15 @@ end
 local function EnsureTooltipOverlay(name, fr)
     local ov = tooltipOverlays[name]
     if ov then
-        return ov
+        -- garde : une infobulle detruite puis recreee sous le meme
+        -- nom (infobulles de buffs dynamiques) laissait un overlay
+        -- MORT en cache - il ne s'affichait plus ; on ne reutilise
+        -- que si son parent est bien l'infobulle actuelle
+        local okp, parent = pcall(ov.GetParent, ov)
+        if okp and parent == fr then
+            return ov
+        end
+        tooltipOverlays[name] = nil
     end
     ov = CreateFrame("Frame", nil, fr)
     ov:SetFrameStrata("TOOLTIP")
@@ -1148,11 +1334,11 @@ end
 
 local function UpdateDarkTooltips()
     tooltipCacheTick = tooltipCacheTick + 1
-    -- OPTIMISATION : re-scan complet de _G toutes les 12,5 s
-    -- (au lieu de 2,5 s) ; les infobulles standard sont trouvees
-    -- des le premier scan, seules les nouvelles frames tardees
-    -- attendent ce rafraichissement
-    if not tooltipCache or tooltipCacheTick >= 25 then
+    -- Re-scan complet de _G toutes les 10 s : les infobulles
+    -- standard sont trouvees des le premier scan, seules les
+    -- nouvelles frames tardees (hotels des ventes, etc.) attendent
+    -- ce rafraichissement pour etre prises en charge
+    if not tooltipCache or tooltipCacheTick >= 10 then
         tooltipCache = {}
         tooltipCacheTick = 0
         for k, v in pairs(_G) do
@@ -1411,6 +1597,10 @@ local function UpdateDarkFrames()
             else
                 local fr = ResolveDarkFrame(entry)
                 if fr then
+                    -- profondeur de traversÃ©e : 4 par defaut,
+                    -- configurable par entree (les ressources de
+                    -- classe de la PRD vivent a 5-6 niveaux)
+                    local maxDepth = entry.maxDepth or 4
                     -- Fenetres de menu (unnamedDepth = -1) : hook
                     -- OnShow installe des le chargement - a la
                     -- premiere ouverture apres un reload, la teinte
@@ -1422,7 +1612,8 @@ local function UpdateDarkFrames()
                         pcall(function()
                             fr:HookScript("OnShow", function(self)
                                 if db and db.darkBorders then
-                                    DarkenFrameDeep(self, 0, 4, entry)
+                                    DarkenFrameDeep(self, 0,
+                                        maxDepth, entry)
                                 end
                             end)
                         end)
@@ -1432,7 +1623,14 @@ local function UpdateDarkFrames()
                     -- collections...) ne coute plus rien
                     local okv, vis = pcall(fr.IsVisible, fr)
                     if okv and vis then
-                        DarkenFrameDeep(fr, 0, 4, entry)
+                        -- ISOLEMENT : chaque entree est protegee ; une
+                        -- erreur sur l'une ne casse plus les suivantes
+                        -- ni les tooltips
+                        local oke, erre = pcall(DarkenFrameDeep,
+                            fr, 0, maxDepth, entry)
+                        if not oke then
+                            darkLastError = tostring(erre)
+                        end
                     end
                 end
             end
@@ -1443,6 +1641,246 @@ local function UpdateDarkFrames()
         darkLastError = tostring(err)
     end
     UpdateAuraTooltipStyle()
+end
+
+-- /puistate : diagnostic des textures d'orbe de la PRD ; pour
+-- chaque texture cible (fileID connus) : nom, taille, couleur de
+-- vertex ACTUELLE, et etat du hook anti-recoloration ("hooked" =
+-- actif, "failed" = hooksecurefunc a echoue sur cet objet, nil =
+-- jamais tente). Lance en combat, orbes visibles
+SLASH_PERSOISTATE1 = "/puistate"
+SlashCmdList.PERSOISTATE = function(msg)
+    -- v5 : /puistate <nom de frame> inspecte CETTE frame en
+    -- detail (une ligne par texture, visible uniquement) ; sans
+    -- argument : resume compact (le chat WoW tronque les longues
+    -- sorties, tout doit tenir en peu de lignes)
+    msg = (msg or ""):trim()
+    if msg ~= "" then
+        local target = _G[msg]
+        if not target then
+            print("|cffff0000[PersoUIForever]|r Frame introuvable : " .. msg)
+            return
+        end
+        local n, noires, suspects = 0, 0, 0
+        local function tscan(f, depth)
+            if not f or depth > 7 or n > 60 then return end
+            local okvis, vis = pcall(f.IsVisible, f)
+            if okvis and not vis then return end
+            local okr2, regions = pcall(function()
+                return { f:GetRegions() }
+            end)
+            if okr2 and regions then
+                for _, r in ipairs(regions) do
+                    if n > 60 then return end
+                    if r.IsObjectType and r:IsObjectType("Texture") then
+                        local okp2, t = pcall(r.GetTexture, r)
+                        local okw2, w, h = pcall(function()
+                            return r:GetWidth(), r:GetHeight()
+                        end)
+                        local okv2, vr, vg, vb =
+                            pcall(r.GetVertexColor, r)
+                        local isNoire = okv2 and vr == 0 and vg == 0
+                            and vb == 0
+                        if isNoire then noires = noires + 1 end
+                        n = n + 1
+                        -- suspects : petites textures NOIRES (icone
+                        -- indument teinte) ou textures claires de
+                        -- taille logo (25-64) - SEULS le suspect
+                        -- est imprime, le reste est agrege
+                        local smallNoire = isNoire and okw2
+                            and type(w) == "number" and w <= 64
+                        local logoCand = not isNoire and okw2
+                            and type(w) == "number"
+                            and w >= 25 and w <= 64
+                        if (smallNoire or logoCand) and suspects < 12 then
+                            suspects = suspects + 1
+                            print(string.format(
+                                "|cffffd200[suspect]|r %s %sx%s %s (%.2f,%.2f,%.2f) h:%s",
+                                tostring(t),
+                                tostring(okw2 and math.floor(w)) or "?",
+                                tostring(okw2 and math.floor(h)) or "?",
+                                isNoire and "NOIRE" or "clair",
+                                (okv2 and vr) or -1, (okv2 and vg) or -1,
+                                (okv2 and vb) or -1,
+                                tostring(vertexHooked[r])))
+                        end
+                    end
+                end
+            end
+            local okc2, kids = pcall(function()
+                return { f:GetChildren() }
+            end)
+            if okc2 and kids then
+                for _, c in ipairs(kids) do
+                    tscan(c, depth + 1)
+                end
+            end
+        end
+        tscan(target, 0)
+        print(string.format(
+            "|cff00ff00[PersoUIForever]|r %s : %d tex, %d noires, %d suspects listes",
+            msg, n, noires, suspects))
+        return
+    end
+    -- v3 : l'orbe beige n'est ni dans le sous-arbre de la PRD ni
+    -- trouvable par un scan global (noye par les centaines de
+    -- textures du traqueur de quetes). Nouvelle approche : FILTRE
+    -- PAR POSITION - ne rapporter que les textures situees a moins
+    -- de 250 px du centre de la PRD, la ou vivent les orbes
+    local prd = _G["PersonalResourceDisplayFrame"]
+    local pcx, pcy
+    if prd then
+        local okc, cx, cy = pcall(function()
+            return prd:GetCenter()
+        end)
+        -- coordonnees ECRAN : centre * echelle effective - seul
+        -- repere homogene entre frames d'echelles differentes
+        local okss, ss = pcall(function()
+            return prd:GetEffectiveScale()
+        end)
+        if okc and cx and cy and okss and ss and ss > 0 then
+            pcx, pcy = cx * ss, cy * ss
+            print(string.format(
+                "|cff00ff00[PersoUIForever]|r Centre PRD (ecran) : %.0f,%.0f",
+                pcx, pcy))
+        end
+    end
+    if not pcx then
+        print("|cffff0000[PersoUIForever]|r PRD introuvable ou invisible - lance la commande avec les barres affichees")
+        return
+    end
+    local root = UIParent
+    if not root then
+        print("|cffff0000[PersoUIForever]|r UIParent introuvable")
+        return
+    end
+    local count = 0
+    local function scan(f, depth, chain)
+        if not f or depth > 8 or count > 80 then return end
+        -- VISIBLE uniquement : les textures des frames cachees
+        -- (ex. ModelPreviewFrame) noient le scan ; les enfants
+        -- d'une frame cachee ne peuvent pas etre a l'ecran
+        local okvis, vis = pcall(f.IsVisible, f)
+        if okvis and not vis then return end
+        local okr, regions = pcall(function() return { f:GetRegions() } end)
+        if okr and regions then
+            for _, r in ipairs(regions) do
+                if r.IsObjectType and r:IsObjectType("Texture") then
+                    local okp, t = pcall(r.GetTexture, r)
+                    local okw, w, h = pcall(function()
+                        return r:GetWidth(), r:GetHeight()
+                    end)
+                    -- v4 : chasse par fileID - on sait que
+                    -- l'anneau porte 4902602 ou 8474117 (traces
+                    -- /puitrace) ; on liste TOUTE texture visible
+                    -- portant ces fileID, ou qu'elle vive, avec sa
+                    -- chaine de parents : c'est le seul moyen de
+                    -- savoir quelle frame possede l'anneau VISIBLE
+                    local okv, vr, vg, vb = pcall(r.GetVertexColor, r)
+                    local bright = okv and type(vr) == "number"
+                        and (vr > 0.15 or (vg and vg > 0.15))
+                    local orbSized = okw and type(w) == "number"
+                        and w >= 8 and w <= 100
+                        and type(h) == "number" and h >= 8 and h <= 100
+                    local isRing = okp and type(t) == "number"
+                        and (t == 4902602 or t == 8474117)
+                    -- cible : texture de taille orbe PAS noire (la
+                    -- beige de l'anneau), ET situee pres des orbes
+                    -- (moins de 250 px du centre de la PRD) - c'est
+                    -- ce filtre qui elimine le bruit du traqueur et
+                    -- des autres panneaux
+                    -- (filtre positionnel abandonne : la chasse
+                    -- par fileID est plus fiable)
+                    if isRing then
+                        count = count + 1
+                        print(string.format(
+                            "|cffffff00[etat]|r fileID:%s %.0fx%.0f couleur:%.2f,%.2f,%.2f parents:%s hook:%s",
+                            tostring(t),
+                            (okw and w) or 0, (okw and h) or 0,
+                            (okv and vr) or -1, (okv and vg) or -1,
+                            (okv and vb) or -1,
+                            tostring(chain),
+                            tostring(vertexHooked[r])))
+                    end
+                end
+            end
+        end
+        local okc, kids = pcall(function() return { f:GetChildren() } end)
+        if okc and kids then
+            for _, c in ipairs(kids) do
+                local okn3, cn = pcall(function() return c:GetName() end)
+                local seg = (okn3 and type(cn) == "string" and cn)
+                    or "?"
+                scan(c, depth + 1,
+                    (chain and (chain .. " > " .. seg) or seg))
+            end
+        end
+    end
+    scan(root, 0, nil)
+    print(string.format(
+        "|cff00ff00[PersoUIForever]|r %d texture(s) anneau trouvee(s) dans UIParent", count))
+    -- PARTIE 2 : inspection directe de ComboFrame (elle vit hors
+    -- d'UIParent, le scan ci-dessus ne l'atteint pas) - on liste
+    -- TOUTES ses textures avec couleur et hook : c'est l'etat
+    -- REEL du traitement a l'instant de la commande
+    local combo = _G["ComboFrame"]
+    if combo then
+        local ccount, cnoires = 0, 0
+        local clairs = {}
+        local function cscan(f, depth)
+            if not f or depth > 6 or ccount > 60 then return end
+            local okvis, vis = pcall(f.IsVisible, f)
+            if okvis and not vis then return end
+            local okr2, regions = pcall(function()
+                return { f:GetRegions() }
+            end)
+            if okr2 and regions then
+                for _, r in ipairs(regions) do
+                    if ccount > 60 then return end
+                    if r.IsObjectType and r:IsObjectType("Texture") then
+                        local okp2, t = pcall(r.GetTexture, r)
+                        local okw2, w, h = pcall(function()
+                            return r:GetWidth(), r:GetHeight()
+                        end)
+                        local okv2, vr, vg, vb =
+                            pcall(r.GetVertexColor, r)
+                        ccount = ccount + 1
+                        local isNoire = okv2 and vr == 0 and vg == 0
+                            and vb == 0
+                        if isNoire then
+                            cnoires = cnoires + 1
+                        elseif #clairs < 12 then
+                            clairs[#clairs + 1] = string.format(
+                                "%s %sx%s (%.0f,%.0f,%.0f) h:%s",
+                                tostring(t),
+                                tostring(okw2 and math.floor(w)) or "?",
+                                tostring(okw2 and math.floor(h)) or "?",
+                                (okv2 and vr) or -1, (okv2 and vg) or -1,
+                                (okv2 and vb) or -1,
+                                tostring(vertexHooked[r]))
+                        end
+                    end
+                end
+            end
+            local okc2, kids = pcall(function()
+                return { f:GetChildren() }
+            end)
+            if okc2 and kids then
+                for _, c in ipairs(kids) do
+                    cscan(c, depth + 1)
+                end
+            end
+        end
+        cscan(combo, 0)
+        -- RESUME COMPACT sur une ligne : le chat WoW tronque les
+        -- sorties longues, tout doit tenir ici
+        print(string.format(
+            "|cffffff00[combo]|r %d tex, %d noires; claires: %s",
+            ccount, cnoires,
+            #clairs > 0 and table.concat(clairs, " | ") or "AUCUNE"))
+    else
+        print("|cffffd200[PersoUIForever]|r ComboFrame introuvable (hors combat ?)")
+    end
 end
 
 -- /puihunt : demasque une frame qui apparait au survol (ex.
@@ -1577,7 +2015,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-44")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-82")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
@@ -1603,17 +2041,74 @@ SlashCmdList.PERSOUITRACE = function(msg)
         print("|cff00ff00[PersoUIForever]|r Utilisation : /puitrace CompactRaidFrameManager")
         return
     end
-    local fr = _G[name]
+    -- Resolution : la racine via _G puis les enfants d'UIParent
+    -- (comme le dark mode), puis descente enfant par enfant pour
+    -- les chemins pointes. Un enfant cree en code porte parfois
+    -- seulement le dernier segment comme nom : on accepte soit le
+    -- chemin complet accumule, soit le segment seul
+    local parts = { strsplit(".", name) }
+    local fr = _G[parts[1]]
     if not fr then
-        local ok, kids = pcall(function() return { UIParent:GetChildren() } end)
+        local ok, kids = pcall(function()
+            return { UIParent:GetChildren() }
+        end)
         if ok and kids then
             for _, c in ipairs(kids) do
-                local okn, cn = pcall(function() return c:GetName() end)
-                if okn and type(cn) == "string" and cn == name then
+                local okn, cn = pcall(function()
+                    return c:GetName()
+                end)
+                if okn and type(cn) == "string"
+                    and cn == parts[1] then
                     fr = c
                     break
                 end
             end
+        end
+    end
+    if fr and #parts > 1 then
+        -- les segments intermediaires ne sont pas toujours des
+        -- enfants DIRECTS : le fstack affiche les niveaux a plat,
+        -- la vraie hierarchie peut passer par des frames sans nom.
+        -- On cherche donc chaque segment dans TOUT le sous-arbre
+        -- (BFS limite en profondeur et en nombre de frames visitees)
+        local accumulated = parts[1]
+        for i = 2, #parts do
+            accumulated = accumulated .. "." .. parts[i]
+            local target = parts[i]
+            local suffix = "." .. target
+            local found = nil
+            local queue = { { fr = fr, d = 0 } }
+            local visited = 0
+            while #queue > 0 and not found and visited < 400 do
+                local node = table.remove(queue, 1)
+                visited = visited + 1
+                if node.d < 6 then
+                    local ok, kids = pcall(function()
+                        return { node.fr:GetChildren() }
+                    end)
+                    if ok and kids then
+                        for _, c in ipairs(kids) do
+                            local okn, cn = pcall(function()
+                                return c:GetName()
+                            end)
+                            if okn and type(cn) == "string"
+                                and (cn == accumulated
+                                    or cn == target
+                                    or cn:sub(-#suffix) == suffix) then
+                                found = c
+                                break
+                            end
+                            queue[#queue + 1] = { fr = c, d = node.d + 1 }
+                        end
+                    end
+                end
+            end
+            if not found then
+                print("|cffff0000[PersoUIForever]|r Sous-frame introuvable : "
+                    .. target .. " (chemin : " .. accumulated .. ")")
+                return
+            end
+            fr = found
         end
     end
     if not fr then
@@ -1622,7 +2117,7 @@ SlashCmdList.PERSOUITRACE = function(msg)
     end
     local lines = 0
     local function dump(f, depth)
-        if not f or depth > 4 or lines > 150 then return end
+        if not f or depth > 6 or lines > 150 then return end
         local okn, fn = pcall(function() return f:GetName() end)
         fn = (okn and type(fn) == "string" and fn) or "(sans nom)"
         local okr, regions = pcall(function() return { f:GetRegions() } end)
@@ -1815,6 +2310,8 @@ end
 local TICK = 0.1
 local elapsedAcc = 0
 local darkTickCounter = 0
+-- table de contexte reutilisee a chaque tick (voir OnUpdate)
+local ctx = {}
 local mainWatcher = CreateFrame("Frame")
 mainWatcher:SetScript("OnUpdate", function(self, elapsed)
     elapsedAcc = elapsedAcc + elapsed
@@ -1849,14 +2346,14 @@ mainWatcher:SetScript("OnUpdate", function(self, elapsed)
     -- Tests partages : calcules UNE fois, utilises par toutes les barres.
     -- Pas de cache de position souris (GetMousePosition peu fiable sur
     -- ce client) : le survol est reevalue a chaque passage, comme avant.
+    -- OPTIMISATION : ctx reutilise (une seule table allouee au
+    -- chargement) au lieu d'une nouvelle table a chaque tick
     local spells = _G["PlayerSpellsFrame"]
     local profs = _G["ProfessionsFrame"]
-    local ctx = {
-        pickup  = CursorHoldsSomething(),
-        spells  = spells and spells:IsShown() or false,
-        profs   = profs and profs:IsShown() or false,
-        vehicle = InVehicleOrPossessed(),
-    }
+    ctx.pickup = CursorHoldsSomething()
+    ctx.spells = spells and spells:IsShown() or false
+    ctx.profs = profs and profs:IsShown() or false
+    ctx.vehicle = InVehicleOrPossessed()
     UpdateLeaveButton()
     UpdateSideBars(ctx)
     UpdateDarkBorders()
@@ -1994,7 +2491,7 @@ local function BuildOptions()
     local sec1 = MakeSection(top, "Barres d'actions")
     local cbBar = MakeCheckbox(
         sec1,
-        "Masquer la barre d'action 1 (visible en véhicule de quete)",
+        "Masquer la barre d'action 1 (visible en vÃ©hicule de quete)",
         "Masque la barre 1 par defaut. Elle s'affiche au survol de la souris, au glisser-deposer d'un skill/macro, a l'ouverture du grimoire ou des metiers, et automatiquement en vehicule de quete.",
         function() return db.hideBar1 end,
         function(v) db.hideBar1 = v end
