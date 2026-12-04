@@ -634,6 +634,10 @@ local DARK_EXCLUDES = {
 local DARK_SKIP_DESCEND = {
     "Bar", "Area", "Icon", "Buff", "Debuff", "Text", "Button", "Auras",
     "Portrait", "Model", "Cover", "Crop",
+    -- boutons de fermeture (trace : ItemRefTooltip.CloseButton, le X
+    -- d'une bulle d'aide d'item avait ete teint en noir) : on ne
+    -- descend JAMAIS dedans, le X reste lisible dans toutes les frames
+    "CloseButton",
 }
 
 -- Texture sans nom qui est en realite un contenu a ne pas teinter
@@ -1261,7 +1265,20 @@ local function HookTooltipTextures(fr, depth)
     local okc, kids = pcall(function() return { fr:GetChildren() } end)
     if okc and kids then
         for _, c in ipairs(kids) do
-            HookTooltipTextures(c, (depth or 0) + 1)
+            -- BUGFIX dark-85 (trace : ItemRefTooltip.CloseButton) :
+            -- contrairement a la boucle dark, cette recursion
+            -- n'appliquait AUCUNE exclusion - elle descendait dans
+            -- les boutons et hookait leurs textures (le X de
+            -- fermeture, nommee par un hash client) ; le hook
+            -- re-noircissait le bouton a chaque recoloration du
+            -- client. On saute desormais les enfants nommes
+            -- "Button"/"Close", comme le fait la boucle dark
+            local cbn = (c.GetName and c:GetName()) or ""
+            if type(cbn) ~= "string" then cbn = "" end
+            if not cbn:find("Button", 1, true)
+                and not cbn:find("Close", 1, true) then
+                HookTooltipTextures(c, (depth or 0) + 1)
+            end
         end
     end
 end
@@ -2046,7 +2063,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-83")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-85")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
