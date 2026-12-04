@@ -804,8 +804,17 @@ local DARK_FRAMES = {
     -- detecteur de forme (carre >= 24) alors que ce sont les
     -- ANNEAUX ; le ciblage par fileID force leur teinte quel que
     -- soit le verdict de forme
-    { name = "ComboFrame", allowBackground = true, unnamedDepth = 5,
+    -- fileIdOnly (preuve /puistate dark-89 : "70 tex, 70 noires,
+    -- 0 nommees") : les textures d'etat du point charge (BGActive,
+    -- FXCharged... affiches par fstack mais SANS NOM en Lua) portent
+    -- le remplissage rouge - la teinte en aveugle (unnamedDepth 5)
+    -- les noircissait toutes. En mode fileID seul, seuls les
+    -- anneaux (4902602/8474117) restent teints en noir, tout le
+    -- reste - remplissage rouge, halos d'etat - garde ses couleurs.
+    -- C'est le meme mecanisme que la PRD, dont le rouge fonctionne.
+    { name = "ComboFrame", allowBackground = true,
       maxDepth = 6, hookUnnamed = true, hookNamed = true,
+      fileIdOnly = true, fileIdMinSize = 40,
       tintFileIds = { [4902602] = true, [8474117] = true } },
     -- Fenetres complementaires (fstack) : macros, panneau des
     -- parametres, gestion des addons, assistance/GM, mode edition
@@ -1063,12 +1072,30 @@ local function DarkenFrameTextures(fr, depth, entry)
         local isTarget = false
         if entry.tintFileIds then
             local okp, t = pcall(region.GetTexture, region)
-            if okp and type(t) == "number" and entry.tintFileIds[t]
+            -- PORTE DE TAILLE (dark-92) : sur ComboFrame, les
+            -- textures d'etat du point charge partagent le MEME
+            -- fileID que les anneaux (preuve [combo-noires]) mais
+            -- en petites instances (13-25 px) ; l'anneau fait
+            -- 43x43. fileIdMinSize limite la teinte (et le hook)
+            -- aux instances assez grandes = les anneaux seulement
+            local sizeOk = true
+            if entry.fileIdMinSize then
+                local okS, tw = pcall(region.GetWidth, region)
+                sizeOk = okS and type(tw) == "number"
+                    and tw >= entry.fileIdMinSize
+            end
+            if okp and sizeOk and type(t) == "number"
+                and entry.tintFileIds[t]
                 and region ~= sbFill then
                 isTarget = true
             end
         end
-        if not isTarget and depth > unnamedDepth then
+        if entry.fileIdOnly and not isTarget then
+            -- entree en mode "fileID uniquement" : aucune texture
+            -- sans nom n'est teinte SAUF celles ciblees par
+            -- entry.tintFileIds (mecanisme valide sur la PRD dont
+            -- le remplissage rouge reste visible)
+        elseif not isTarget and depth > unnamedDepth then
             -- trop profond : interieurs, on ne touche pas
         elseif not isTarget and region == sbFill then
             -- remplissage officiel de la barre : protege
@@ -1696,6 +1723,15 @@ end
 -- vertex ACTUELLE, et etat du hook anti-recoloration ("hooked" =
 -- actif, "failed" = hooksecurefunc a echoue sur cet objet, nil =
 -- jamais tente). Lance en combat, orbes visibles
+-- fileID des anneaux d'orbes (partages par le scan /puistate
+-- et les exclusions) ; INDEX par table : les nombres "secrets"
+-- (taint WoW) ne passent pas la comparaison == mais passent
+-- l'index de table
+local DARK_RING_IDS = {
+    [4902602] = true,
+    [8474117] = true,
+}
+
 SLASH_PERSOISTATE1 = "/puistate"
 SlashCmdList.PERSOISTATE = function(msg)
     -- v5 : /puistate <nom de frame> inspecte CETTE frame en
@@ -1802,81 +1838,16 @@ SlashCmdList.PERSOISTATE = function(msg)
         print("|cffff0000[PersoUIForever]|r UIParent introuvable")
         return
     end
-    local count = 0
-    local function scan(f, depth, chain)
-        if not f or depth > 8 or count > 80 then return end
-        -- VISIBLE uniquement : les textures des frames cachees
-        -- (ex. ModelPreviewFrame) noient le scan ; les enfants
-        -- d'une frame cachee ne peuvent pas etre a l'ecran
-        local okvis, vis = pcall(f.IsVisible, f)
-        if okvis and not vis then return end
-        local okr, regions = pcall(function() return { f:GetRegions() } end)
-        if okr and regions then
-            for _, r in ipairs(regions) do
-                if r.IsObjectType and r:IsObjectType("Texture") then
-                    local okp, t = pcall(r.GetTexture, r)
-                    local okw, w, h = pcall(function()
-                        return r:GetWidth(), r:GetHeight()
-                    end)
-                    -- v4 : chasse par fileID - on sait que
-                    -- l'anneau porte 4902602 ou 8474117 (traces
-                    -- /puitrace) ; on liste TOUTE texture visible
-                    -- portant ces fileID, ou qu'elle vive, avec sa
-                    -- chaine de parents : c'est le seul moyen de
-                    -- savoir quelle frame possede l'anneau VISIBLE
-                    local okv, vr, vg, vb = pcall(r.GetVertexColor, r)
-                    local bright = okv and type(vr) == "number"
-                        and (vr > 0.15 or (vg and vg > 0.15))
-                    local orbSized = okw and type(w) == "number"
-                        and w >= 8 and w <= 100
-                        and type(h) == "number" and h >= 8 and h <= 100
-                    local isRing = okp and type(t) == "number"
-                        and (t == 4902602 or t == 8474117)
-                    -- cible : texture de taille orbe PAS noire (la
-                    -- beige de l'anneau), ET situee pres des orbes
-                    -- (moins de 250 px du centre de la PRD) - c'est
-                    -- ce filtre qui elimine le bruit du traqueur et
-                    -- des autres panneaux
-                    -- (filtre positionnel abandonne : la chasse
-                    -- par fileID est plus fiable)
-                    if isRing then
-                        count = count + 1
-                        print(string.format(
-                            "|cffffff00[etat]|r fileID:%s %.0fx%.0f couleur:%.2f,%.2f,%.2f parents:%s hook:%s",
-                            tostring(t),
-                            (okw and w) or 0, (okw and h) or 0,
-                            (okv and vr) or -1, (okv and vg) or -1,
-                            (okv and vb) or -1,
-                            tostring(chain),
-                            tostring(vertexHooked[r])))
-                    end
-                end
-            end
-        end
-        local okc, kids = pcall(function() return { f:GetChildren() } end)
-        if okc and kids then
-            for _, c in ipairs(kids) do
-                local okn3, cn = pcall(function() return c:GetName() end)
-                local seg = (okn3 and type(cn) == "string" and cn)
-                    or "?"
-                scan(c, depth + 1,
-                    (chain and (chain .. " > " .. seg) or seg))
-            end
-        end
-    end
-    scan(root, 0, nil)
-    print(string.format(
-        "|cff00ff00[PersoUIForever]|r %d texture(s) anneau trouvee(s) dans UIParent", count))
-    -- PARTIE 2 : inspection directe de ComboFrame (elle vit hors
-    -- d'UIParent, le scan ci-dessus ne l'atteint pas) - on liste
-    -- TOUTES ses textures avec couleur et hook : c'est l'etat
-    -- REEL du traitement a l'instant de la commande
+    -- PARTIE 1 (deplacee ici) : ComboFrame d'abord - meme si
+    -- le scan UIParent qui suit crashait, les donnees combo
+    -- s'affichent toujours
     local combo = _G["ComboFrame"]
     if combo then
-        local ccount, cnoires = 0, 0
+        local ccount, cnoires, cnoiresNommees = 0, 0, 0
         local clairs = {}
+        local noiresList = {}
         local function cscan(f, depth)
-            if not f or depth > 6 or ccount > 60 then return end
+            if not f or depth > 6 or ccount > 80 then return end
             local okvis, vis = pcall(f.IsVisible, f)
             if okvis and not vis then return end
             local okr2, regions = pcall(function()
@@ -1884,7 +1855,7 @@ SlashCmdList.PERSOISTATE = function(msg)
             end)
             if okr2 and regions then
                 for _, r in ipairs(regions) do
-                    if ccount > 60 then return end
+                    if ccount > 80 then return end
                     if r.IsObjectType and r:IsObjectType("Texture") then
                         local okp2, t = pcall(r.GetTexture, r)
                         local okw2, w, h = pcall(function()
@@ -1892,12 +1863,37 @@ SlashCmdList.PERSOISTATE = function(msg)
                         end)
                         local okv2, vr, vg, vb =
                             pcall(r.GetVertexColor, r)
+                        local okn2, rn = pcall(r.GetName, r)
+                        if not okn2 or type(rn) ~= "string"
+                            or rn == "" then rn = "(sans nom)" end
                         ccount = ccount + 1
                         local isNoire = okv2 and vr == 0 and vg == 0
                             and vb == 0
                         if isNoire then
                             cnoires = cnoires + 1
-                        elseif #clairs < 12 then
+                            -- les noires NOMMEES sont les candidates
+                            -- a l'exclusion (textures d'etat du point
+                            -- charge noircies par erreur) ; on les
+                            -- liste avec leur VRAI nom
+                            cnoiresNommees = cnoiresNommees + 1
+                            if #noiresList < 10 then
+                                -- V2 : on liste AUSSI les sans nom -
+                                -- leur fileID dira si elles partagent
+                                -- celui des anneaux (4902602/8474117),
+                                -- auquel cas seule la TAILLE peut les
+                                -- separer
+                                noiresList[#noiresList + 1] =
+                                    string.format(
+                                        "%s %s %sx%s h:%s",
+                                        rn,
+                                        tostring(t),
+                                        tostring(okw2
+                                            and math.floor(w)) or "?",
+                                        tostring(okw2
+                                            and math.floor(h)) or "?",
+                                        tostring(vertexHooked[r]))
+                            end
+                        elseif #clairs < 8 then
                             clairs[#clairs + 1] = string.format(
                                 "%s %sx%s (%.0f,%.0f,%.0f) h:%s",
                                 tostring(t),
@@ -1919,16 +1915,95 @@ SlashCmdList.PERSOISTATE = function(msg)
                 end
             end
         end
-        cscan(combo, 0)
-        -- RESUME COMPACT sur une ligne : le chat WoW tronque les
-        -- sorties longues, tout doit tenir ici
+        local okcs, errcs = pcall(function()
+            cscan(combo, 0)
+        end)
+        if not okcs then
+            print("|cffff0000[erreur-combo]|r " .. tostring(errcs))
+        end
+        -- RESUME COMPACT : le chat WoW tronque les sorties longues
         print(string.format(
-            "|cffffff00[combo]|r %d tex, %d noires; claires: %s",
-            ccount, cnoires,
-            #clairs > 0 and table.concat(clairs, " | ") or "AUCUNE"))
+            "|cffffff00[combo]|r %d tex, %d noires, %d listees",
+            ccount, cnoires, cnoiresNommees))
+        if #noiresList > 0 then
+            print("|cffffff00[combo-noires]|r "
+                .. table.concat(noiresList, " | "))
+        end
+        if #clairs > 0 then
+            print("|cffffff00[combo-clairs]|r "
+                .. table.concat(clairs, " | "))
+        end
     else
         print("|cffffd200[PersoUIForever]|r ComboFrame introuvable (hors combat ?)")
     end
+
+    local count = 0
+    local function scan(f, depth, chain)
+        if not f or depth > 8 or count > 80 then return end
+        -- VISIBLE uniquement : les textures des frames cachees
+        -- (ex. ModelPreviewFrame) noient le scan ; les enfants
+        -- d'une frame cachee ne peuvent pas etre a l'ecran
+        local okvis, vis = pcall(f.IsVisible, f)
+        if okvis and not vis then return end
+        local okr, regions = pcall(function() return { f:GetRegions() } end)
+        if okr and regions then
+            for _, r in ipairs(regions) do
+                -- BUGFIX dark-92 : les regions SECURISEES de ce
+                -- client refusent TOUT usage de leurs valeurs
+                -- ("secret number") - comparaison (erreur dark-90),
+                -- index de table (erreur dark-91) ; traitement par
+                -- region sous pcall : une region protegee est
+                -- ignoree silencieusement, la sortie continue
+                local okreg = pcall(function()
+                    if r.IsObjectType and r:IsObjectType("Texture") then
+                        local okp, t = pcall(r.GetTexture, r)
+                        local okw, w, h = pcall(function()
+                            return r:GetWidth(), r:GetHeight()
+                        end)
+                        local okv, vr, vg, vb =
+                            pcall(r.GetVertexColor, r)
+                        local isRing = false
+                        if okp and type(t) == "number" then
+                            isRing = DARK_RING_IDS[t]
+                        end
+                        if isRing then
+                            count = count + 1
+                            print(string.format(
+                                "|cffffff00[etat]|r fileID:%s %.0fx%.0f couleur:%.2f,%.2f,%.2f parents:%s hook:%s",
+                                tostring(t),
+                                (okw and w) or 0, (okw and h) or 0,
+                                (okv and vr) or -1,
+                                (okv and vg) or -1,
+                                (okv and vb) or -1,
+                                tostring(chain),
+                                tostring(vertexHooked[r])))
+                        end
+                    end
+                end)
+            end
+        end
+        local okc, kids = pcall(function() return { f:GetChildren() } end)
+        if okc and kids then
+            for _, c in ipairs(kids) do
+                local okn3, cn = pcall(function() return c:GetName() end)
+                local seg = (okn3 and type(cn) == "string" and cn)
+                    or "?"
+                scan(c, depth + 1,
+                    (chain and (chain .. " > " .. seg) or seg))
+            end
+        end
+    end
+    -- scan protege : si une region inattendue fait planter le
+    -- parcours, l'erreur s'AFFICHE (avant, elle partait dans
+    -- BugSack et tuissait le reste de la sortie)
+    local oks, errs = pcall(function()
+        scan(root, 0, nil)
+    end)
+    if not oks then
+        print("|cffff0000[erreur-scan]|r " .. tostring(errs))
+    end
+    print(string.format(
+        "|cff00ff00[PersoUIForever]|r %d texture(s) anneau trouvee(s) dans UIParent", count))
 end
 
 -- /puihunt : demasque une frame qui apparait au survol (ex.
@@ -2063,7 +2138,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-85")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-92")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
