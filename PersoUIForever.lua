@@ -704,16 +704,16 @@ local DARK_FRAMES = {
     { name = "ObjectiveTrackerFrame" },       -- traqueur de quetes (NineSlice)
     -- Headers du traqueur : leur fond s'appelle "...Header.Background",
     -- on leve l'exclusion "Background" juste pour eux
-    { name = "ObjectiveTrackerFrame.Header", allowBackground = true, descendButtons = true },
+    { name = "ObjectiveTrackerFrame.Header", allowBackground = true, descendButtons = true, minimizeGuard = true },
     -- Header "QUETES" et sa bordure dessous : leve l'exclusion
     -- "Background" et descend un peu pour la texture sous le titre
-    { name = "QuestObjectiveTracker", allowBackground = true, unnamedDepth = 2, descendButtons = true },
+    { name = "QuestObjectiveTracker", allowBackground = true, unnamedDepth = 2, descendButtons = true, minimizeGuard = true },
     -- Traqueur de recettes de metier : meme schema que le traqueur
     -- de quetes - le header possede une texture "Background" (le fond
     -- colore) et un "Glow" (halo), identifies par fstack :
     -- ProfessionsRecipeTracker.Header.Background / .Glow / .Text
-    { name = "ProfessionsRecipeTracker", allowBackground = true, unnamedDepth = 2 },
-    { name = "ProfessionsRecipeTracker.Header", allowBackground = true, unnamedDepth = 2 },
+    { name = "ProfessionsRecipeTracker", allowBackground = true, unnamedDepth = 2, minimizeGuard = true },
+    { name = "ProfessionsRecipeTracker.Header", allowBackground = true, unnamedDepth = 2, minimizeGuard = true },
     -- Fenetres de jeu restantes : competences/talents, metiers,
     -- guilde, personnage, grimoire, amis, entraeneur. Leur bordure
     -- NineSlice moderne est geree par DarkenModernBorder
@@ -1203,6 +1203,36 @@ local function DarkenFrameDeep(fr, depth, maxDepth, entry)
             -- avortait toute la boucle dark avant les correctifs
             if type(cn) ~= "string" then cn = "" end
             local skip = false
+            -- BOUTONS DE MINIMISATION : jamais teints, quel que
+            -- soit descendButtons (trace fstack : QuestObjectiveTracker.
+            -- Header.MinimizeButton / ProfessionsRecipeTracker.Header.
+            -- MinimizeButton et leurs 2 textures sans nom - l'icone
+            -- doit rester intacte dans tous les modules du traqueur)
+            if cn:find("Minimize", 1, true) then
+                skip = true
+            end
+            -- GARDE SANS NOM (dark-94) : sur ce client, le bouton
+            -- minimiser du traqueur renvoie un nom INACCESSIBLE
+            -- (valeur secrete du taint) - preuve : /puistate et
+            -- /puitrace ne trouvent ni "Header" ni le bouton. Le
+            -- verrou par nom ci-dessus ne peut donc JAMAIS jouer.
+            -- Pour les entrees marquees minimizeGuard, on ignore en
+            -- plus tout PETIT bouton SANS NOM (<= 34 px) : son
+            -- icone (l'art du bouton minimiser) reste intacte
+            if entry.minimizeGuard and cn == "" then
+                local okb2, isBtn2 =
+                    pcall(child.IsObjectType, child, "Button")
+                if okb2 and isBtn2 then
+                    local okS2, cw, ch = pcall(function()
+                        return child:GetWidth(), child:GetHeight()
+                    end)
+                    if okS2 and type(cw) == "number"
+                        and type(ch) == "number"
+                        and cw <= 34 and ch <= 34 then
+                        skip = true
+                    end
+                end
+            end
             -- entry.descendButtons : autorise la descente dans les
             -- enfants contenant "Button" (ex. QuickJoinToastButton,
             -- dont les bordures des sous-boutons FriendsButton /
@@ -2138,7 +2168,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-92")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-94")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
