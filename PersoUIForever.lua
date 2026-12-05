@@ -882,8 +882,8 @@ local DARK_FRAMES = {
     -- bigOnly : le bouton minimize possede 2 textures sans nom
     -- (fstack : MinimizeButton.ac10c370 / .b20e3780) - la bordure
     -- (grande) est teinte, l'icone (petite) reste intacte
-    { name = "DamageMeterSessionWindow1", allowBackground = true, unnamedDepth = 1, bigOnly = true, hookNamed = true },
-    { name = "DamageMeterSessionWindow2", allowBackground = true, unnamedDepth = 1, bigOnly = true, hookNamed = true },
+    { name = "DamageMeterSessionWindow1", allowBackground = true, unnamedDepth = 1, bigOnly = true, hookNamed = true, keepNamelessButtons = true },
+    { name = "DamageMeterSessionWindow2", allowBackground = true, unnamedDepth = 1, bigOnly = true, hookNamed = true, keepNamelessButtons = true },
 }
 
 -- Compteur de diagnostic (visible via /puidark)
@@ -1209,15 +1209,33 @@ local function DarkenFrameDeep(fr, depth, maxDepth, entry)
             if cn:find("Minimize", 1, true) then
                 skip = true
             end
-            -- GARDE SANS NOM (dark-94) : sur ce client, le bouton
-            -- minimiser du traqueur renvoie un nom INACCESSIBLE
-            -- (valeur secrete du taint) - preuve : /puistate et
-            -- /puitrace ne trouvent ni "Header" ni le bouton. Le
-            -- verrou par nom ci-dessus ne peut donc JAMAIS jouer.
-            -- Pour les entrees marquees minimizeGuard, on ignore en
-            -- plus tout PETIT bouton SANS NOM (<= 34 px) : son
-            -- icone (l'art du bouton minimiser) reste intacte
-            if entry.minimizeGuard and cn == "" then
+            -- GARDE SANS NOM (dark-94, ETENDUE dark-96) : sur ce
+            -- client, le nom de certains boutons est INACCESSIBLE
+            -- en Lua (valeur secrete du taint) - preuves : /puistate
+            -- et /puitrace ne trouvent ni le Header du traqueur ni
+            -- ses boutons ; meme phenomene sur la croix des bulles
+            -- (fstack : ItemRefTooltip.CloseButton + 2 textures sans
+            -- nom, teintees en noir). Les verrous PAR NOM ci-dessus
+            -- et dans DARK_SKIP_DESCEND ("CloseButton", dark-85) ne
+            -- peuvent donc JAMAIS jouer pour ces boutons.
+            -- REGLE : pour toute entree SANS descendButtons (les
+            -- tooltips et la plupart des fenetres) et pour les
+            -- entrees minimizeGuard du traqueur, on ignore tout
+            -- PETIT bouton SANS NOM (<= 34 px) : son icone (croix
+            -- de fermeture, bouton minimiser) reste intacte. Les
+            -- entrees descendButtons (ex. QuickJoinToastButton) ne
+            -- sont PAS touchees : leurs sous-boutons gardent leur
+            -- traitement d'origine
+            -- keepNamelessButtons : EXEMPTION - le bouton
+            -- minimiser du damage meter est lui aussi sans nom sur
+            -- ce client, et c'est POUR LUI que bigOnly existe (sa
+            -- bordure, grande, doit etre teinte) ; les entrees
+            -- DamageMeterSessionWindow gardent donc leur descente
+            -- d'origine dans les boutons sans nom
+            if (entry.minimizeGuard
+                or not entry.descendButtons)
+                and not entry.keepNamelessButtons
+                and cn == "" then
                 local okb2, isBtn2 =
                     pcall(child.IsObjectType, child, "Button")
                 if okb2 and isBtn2 then
@@ -2167,7 +2185,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-95")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-97")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
