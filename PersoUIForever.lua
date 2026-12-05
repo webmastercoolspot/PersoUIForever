@@ -130,8 +130,6 @@ end
 -- curseur porte un skill/macro (pour pouvoir y deposer).
 -- Alpha 0 : la barre reste "visible" pour la detection souris.
 -- =============================
-local hoverBars = {}  -- [frame] = etat initialise
-
 -- La souris est-elle sur la barre ou l'un de ses boutons ?
 -- (les boutons enfants sont des regions souris distinctes : il faut
 -- les tester individuellement, sinon la barre clignote)
@@ -1603,7 +1601,8 @@ end
 -- sinon recherche parmi les enfants directs d'UIParent - certaines
 -- frames du client (ex. CompactRaidFrameManager) ne sont PAS
 -- exposees en global mais portent bien leur nom (fstack). Les echecs
--- sont comptes et re-essayes toutes les 2,5 s (appels a 10 Hz)
+-- sont comptes et re-essayes a chaque passage des boucles
+-- (5 Hz pour les fenetres de menu, 1 Hz pour le reste)
 -- pour attraper les frames creees tardivement
 local darkFrameCache = {}
 local darkFrameFail = {}
@@ -1660,7 +1659,7 @@ local onShowHooked = {}
 -- contenu de ces fenetres PARESSEUSEMENT a la premiere ouverture
 -- (NineSlice, pages) : le hook OnShow tire trop tot. Des qu'une
 -- fenetre de menu devient visible, on la teint IMMEDIATEMENT a
--- chaque tick (10 Hz) pendant 0,3 s pour rattraper le contenu
+-- chaque tick (5 Hz) pendant 0,6 s pour rattraper le contenu
 -- cree en retard, puis elle ne coute plus rien (compteur = 0)
 local menuFresh = {}
 local function UpdateMenuFreshness()
@@ -2168,7 +2167,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-94")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-95")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
@@ -2489,7 +2488,7 @@ mainWatcher:SetScript("OnUpdate", function(self, elapsed)
 
     -- Bouton Social : REPOSITIONNE a chaque passage (comme avant
     -- l'optimisation) pour contrer les repositionnements du client
-    -- (furtif, combat) ; a 10 passages/s le cout est negligeable.
+    -- (furtif, combat) ; a 5 passages/s le cout est negligeable.
     ApplySocialPosition()
 
     -- Bouton "Quitter le vehicule" : relance la recuperation tant
@@ -2511,13 +2510,13 @@ mainWatcher:SetScript("OnUpdate", function(self, elapsed)
     UpdateLeaveButton()
     UpdateSideBars(ctx)
     UpdateDarkBorders()
-    -- Fenetres de menu : teinte intensive (10 Hz) pendant les
-    -- 0,3 s suivant leur ouverture - le contenu cree paresseusement
+    -- Fenetres de menu : teinte intensive (5 Hz) pendant les
+    -- 0,6 s suivant leur ouverture - le contenu cree paresseusement
     -- par le client est rattrape immediatement, plus de delai a la
     -- premiere ouverture
     UpdateMenuFreshness()
-    -- OPTIMISATION : le dark mode tourne a 2 passages/s (au lieu de
-    -- 10) ; les hooks re-noircissent deja instantanement tout ce que
+    -- OPTIMISATION : le dark mode tourne a 1 passage/s (au lieu de
+    -- 5) ; les hooks re-noircissent deja instantanement tout ce que
     -- le client recolore, la boucle ne sert qu'aux rattrapages
     darkTickCounter = darkTickCounter + 1
     if darkTickCounter >= 5 then
