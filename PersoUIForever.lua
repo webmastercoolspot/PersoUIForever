@@ -20,6 +20,9 @@ local defaults = {
     moveSocial = false, -- deplacer le bouton Social (QuickJoinToastButton)
     socialX   = 0,       -- decalage X par rapport a sa position d'origine
     socialY   = 0,       -- decalage Y par rapport a sa position d'origine
+    moveTot   = false,  -- deplacer la cible de cible (TargetFrameToT)
+    totX      = 0,       -- decalage X de la cible de cible
+    totY      = 0,       -- decalage Y de la cible de cible
     hideLeft  = true,    -- masquer MultiBarLeft (affichee au survol)
     hideRight = true,    -- masquer MultiBarRight (affichee au survol)
     hideBottomLeft  = true, -- masquer MultiBarBottomLeft (affichee au survol)
@@ -283,6 +286,61 @@ local function ApplySocialPosition()
         else
             btn:SetPoint(socialOriginal.point, "UIParent",
                 socialOriginal.point, socialOriginal.x, socialOriginal.y)
+        end
+    end
+end
+
+-- =============================
+-- Logique : cible de cible (TargetFrameToT)
+-- =============================
+-- Cette frame n'est ni modifiable ni deplacable via le mode edition
+-- du client. On memorise ses ancres d'origine au premier acces, puis
+-- on la decale selon les offsets choisis (meme technique que le
+-- bouton Social). Reapplique a chaque passage du tick : le client
+-- repositionne ses frames d'unite, notre position reprend
+-- immediatement le dessus.
+local totOriginal = nil
+
+local function ApplyTotPosition()
+    local fr = _G["TargetFrameToT"]
+    if not fr then return end
+    if not _G["TargetFrame"] then return end
+
+    -- Capture la position d'origine (une seule fois)
+    if not totOriginal then
+        local point, relTo, relPoint, x, y = fr:GetPoint(1)
+        if not point then return end
+        totOriginal = {
+            point = point,
+            relTo = relTo,
+            relPoint = relPoint,
+            x = x or 0,
+            y = y or 0,
+        }
+    end
+
+    if db.moveTot then
+        fr:ClearAllPoints()
+        if totOriginal.relTo then
+            fr:SetPoint(totOriginal.point, totOriginal.relTo,
+                totOriginal.relPoint,
+                totOriginal.x + db.totX,
+                totOriginal.y + db.totY)
+        else
+            -- pas de frame relative : on ancre a TargetFrame
+            fr:SetPoint("BOTTOMLEFT", TargetFrame, "BOTTOMLEFT",
+                totOriginal.x + db.totX,
+                totOriginal.y + db.totY)
+        end
+    else
+        -- Option desactivee : restaure la position d'origine
+        fr:ClearAllPoints()
+        if totOriginal.relTo then
+            fr:SetPoint(totOriginal.point, totOriginal.relTo,
+                totOriginal.relPoint, totOriginal.x, totOriginal.y)
+        else
+            fr:SetPoint("BOTTOMLEFT", TargetFrame, "BOTTOMLEFT",
+                totOriginal.x, totOriginal.y)
         end
     end
 end
@@ -2185,7 +2243,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-97")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-98")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
@@ -2508,6 +2566,9 @@ mainWatcher:SetScript("OnUpdate", function(self, elapsed)
     -- l'optimisation) pour contrer les repositionnements du client
     -- (furtif, combat) ; a 5 passages/s le cout est negligeable.
     ApplySocialPosition()
+    -- Cible de cible : REPOSITIONNEE a chaque passage pour
+    -- contrer les repositionnements du client, comme le bouton Social
+    ApplyTotPosition()
 
     -- Bouton "Quitter le vehicule" : relance la recuperation tant
     -- qu'elle n'a pas reussi (le bouton peut naitre plus tard),
@@ -2786,9 +2847,42 @@ local function BuildOptions()
     )
 
     -- ==========================================
+    -- Section 3b : Cible de cible (ToT)
+    -- ==========================================
+    local sec3b = MakeSection(sliderSocialY, "Cible de cible (ToT)")
+    local cbTot = MakeCheckbox(
+        sec3b,
+        "Deplacer la cible de cible (TargetFrameToT)",
+        "Active le deplacement de la cible de cible (le cadre sous la cible, non modifiable en jeu). Sa position d'origine est conservee et les decalages X/Y s'y ajoutent. Desactive, la frame revient a sa position d'origine.",
+        function() return db.moveTot end,
+        function(v)
+            db.moveTot = v
+            ApplyTotPosition()
+        end
+    )
+    local sliderTotX = MakeSlider(
+        cbTot,
+        "Position X de la cible de cible", -400, 400,
+        function() return db.totX end,
+        function(v)
+            db.totX = v
+            ApplyTotPosition()
+        end
+    )
+    local sliderTotY = MakeSlider(
+        sliderTotX,
+        "Position Y de la cible de cible", -400, 400,
+        function() return db.totY end,
+        function(v)
+            db.totY = v
+            ApplyTotPosition()
+        end
+    )
+
+    -- ==========================================
     -- Section 4 : Nameplates - icones CC
     -- ==========================================
-    local sec4 = MakeSection(sliderSocialY, "Nameplates - icones de controle de foule (CC)")
+    local sec4 = MakeSection(sliderTotY, "Nameplates - icones de controle de foule (CC)")
     local cbCC = MakeCheckbox(
         sec4,
         "Activer le fix des icones CC sur les nameplates",
