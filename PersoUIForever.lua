@@ -319,6 +319,13 @@ local function ApplyTotPosition()
         }
     end
 
+    -- FRAME PROTEGEE : TargetFrameToT est une frame d'unite, ses
+    -- ancres sont protegees en combat (ADDON_ACTION_BLOCKED trace :
+    -- ClearAllPoints refuse). On n'applique QUE hors combat ; la
+    -- boucle 5 Hz reapplique automatiquement la position configuree
+    -- des la fin du combat (delai max 0,2 s, imperceptible)
+    if InCombatLockdown() then return end
+
     if db.moveTot then
         fr:ClearAllPoints()
         if totOriginal.relTo then
@@ -2243,7 +2250,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-98")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-99")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
