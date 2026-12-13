@@ -305,6 +305,31 @@ end
 -- principale - contrairement a un vrai Hide. Complement : l'alpha
 -- n'est pas protege, aucun ADDON_ACTION_BLOCKED possible en combat.
 -- etat : false = barre visible, true = masquee
+-- Une barre "VIVANTE" dans le container : un StatusBar VISIBLE et
+-- avec un maximum de donnees > 0. Sert a detecter le container vide
+-- (reliquat du client au sortir du BG : enfant barre present mais
+-- cache ou sans donnees, donc invisible dans fstack)
+local function StatusContainerHasLiveBar(fr, depth)
+    if not fr or (depth or 0) > 3 then return false end
+    local oks, isSB = pcall(fr.IsObjectType, fr, "StatusBar")
+    if oks and isSB then
+        local okv, vis = pcall(fr.IsVisible, fr)
+        local okm, mn, mx = pcall(fr.GetMinMaxValues, fr)
+        return okv and vis and okm
+            and type(mx) == "number" and mx > 0
+    end
+    local okc, kids = pcall(function()
+        return { fr:GetChildren() }
+    end)
+    if not okc or not kids then return false end
+    for _, c in ipairs(kids) do
+        if StatusContainerHasLiveBar(c, (depth or 0) + 1) then
+            return true
+        end
+    end
+    return false
+end
+
 local honorBarHidden = false
 local function UpdateHonorBarHide()
     local fr = _G["MainStatusTrackingBarContainer"]
@@ -315,7 +340,22 @@ local function UpdateHonorBarHide()
         local ok, instType = pcall(function()
             return select(2, IsInInstance())
         end)
-        if ok and instType == "pvp" then hide = true end
+        if ok and instType == "pvp" then
+            hide = true
+        else
+            -- AU SORTIR DU BG (dark-108/109) : le client retire la
+            -- barre d'honneur mais laisse le container VIDE visible
+            -- (barre dark fantome sans interaction). Le test "aucun
+            -- enfant" ne suffisait pas : l'enfant barre RESTE parfois
+            -- present mais cache/vide (invisible dans fstack). On
+            -- masque donc le container tant qu'aucune barre VIVANTE
+            -- (StatusBar visible avec donnees) n'y est installee ;
+            -- des que le client y remet la vraie barre XP, le container
+            -- reapparait normalement
+            if not StatusContainerHasLiveBar(fr, 0) then
+                hide = true
+            end
+        end
     end
     -- REPRISE CONTINUE : le client REDEFINIT l'alpha de la barre a
     -- chaque mise a jour du widget (meme comportement que ses
@@ -2437,11 +2477,21 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-107")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-109")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
         .. (honorBarHidden and "masquee (alpha 0)" or "visible"))
+    local msc = _G["MainStatusTrackingBarContainer"]
+    if msc then
+        local okc, kids = pcall(function()
+            return { msc:GetChildren() }
+        end)
+        local nk = (okc and kids) and #kids or -1
+        print("|cff00ff00[PersoUIForever]|r Container barres : "
+            .. nk .. " enfants, barre vivante : "
+            .. (StatusContainerHasLiveBar(msc, 0) and "oui" or "non"))
+    end
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
         .. darkTintCount)
     for _, entry in ipairs(DARK_FRAMES) do
