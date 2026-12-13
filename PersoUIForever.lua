@@ -21,6 +21,9 @@ local defaults = {
     socialX   = 0,       -- decalage X par rapport a sa position d'origine
     socialY   = 0,       -- decalage Y par rapport a sa position d'origine
     moveTot   = false,  -- deplacer la cible de cible (TargetFrameToT)
+    hideHonorBg = true, -- masquer la barre d'honneur en champ de bataille
+    moveBgWidget = true,  -- decaler le widget d'avancement du BG sous les barres
+    bgRepUp    = true,   -- monter la barre de reputation a la place de la barre principale en BG
     totX      = 0,       -- decalage X de la cible de cible
     totY      = 0,       -- decalage Y de la cible de cible
     hideLeft  = true,    -- masquer MultiBarLeft (affichee au survol)
@@ -287,6 +290,190 @@ local function ApplySocialPosition()
             btn:SetPoint(socialOriginal.point, "UIParent",
                 socialOriginal.point, socialOriginal.x, socialOriginal.y)
         end
+    end
+end
+
+-- =============================
+-- Logique : barre d'honneur en champ de bataille
+-- =============================
+-- Bug du client Forever : en BG, une barre d'honneur "a la retail"
+-- (0/5500) s'affiche dans MainStatusTrackingBarContainer alors qu'elle
+-- n'existe pas sur ce serveur. On la masque en BG via ALPHA 0 : la
+-- frame reste "affichee" pour le client, sa mise en page n'est PAS
+-- relancee, donc la barre de reputation (SecondaryStatusTrackingBar
+-- Container) garde sa place et NE PREND PAS celle de la barre
+-- principale - contrairement a un vrai Hide. Complement : l'alpha
+-- n'est pas protege, aucun ADDON_ACTION_BLOCKED possible en combat.
+-- etat : false = barre visible, true = masquee
+local honorBarHidden = false
+local function UpdateHonorBarHide()
+    local fr = _G["MainStatusTrackingBarContainer"]
+    if not fr then return end
+    local hide = false
+    if db.hideHonorBg then
+        -- detection BG : type d'instance "pvp" (champ de bataille)
+        local ok, instType = pcall(function()
+            return select(2, IsInInstance())
+        end)
+        if ok and instType == "pvp" then hide = true end
+    end
+    -- REPRISE CONTINUE : le client REDEFINIT l'alpha de la barre a
+    -- chaque mise a jour du widget (meme comportement que ses
+    -- recolorations) - un SetAlpha unique au changement d'etat etait
+    -- ECRASE. Pendant le BG on reapplique donc a CHAQUE passage (5 Hz,
+    -- pcall, cout negligeable) ; hors BG on restaure une seule fois.
+    -- ENABLEMOUSE(false) : l'alpha 0 garde la zone cliquable/survolable,
+    -- on la retire aussi pour ne pas intercepter la souris.
+    if hide then
+        pcall(fr.SetAlpha, fr, 0)
+        pcall(fr.EnableMouse, fr, false)
+        honorBarHidden = true
+    elseif honorBarHidden then
+        pcall(fr.SetAlpha, fr, 1)
+        pcall(fr.EnableMouse, fr, true)
+        honorBarHidden = false
+    end
+end
+
+-- =============================
+-- Logique : widget d'avancement du BG (UIWidgetTopCenterContainerFrame)
+-- =============================
+-- En BG, la progression (score Alliance/Horde, fstack : UIWidgetTop
+-- CenterContainerFrame.e8472540.LeftBar...) s'affiche dans le container
+-- de widgets TOP-CENTER a une position FIXE qui ne tient PAS compte
+-- des barres de statut (XP / honneur / reputation) affichees en dessous
+-- de la minimap : avec une barre de reputation active, le widget
+-- CHEVAUCHE la barre. Option : decaler le widget vers le bas d'un
+-- nombre de px configurable ; ancres d'origine restaurees hors BG (ou
+-- option desactivee). Reapplication a chaque passage : le client
+-- replace ses widgets en continu (meme technique que le bouton Social).
+local bgWidgetOriginal = nil
+local bgWidgetApplied = false
+local function ApplyBgWidgetPosition()
+    local fr = _G["UIWidgetTopCenterContainerFrame"]
+    if not fr then return end
+    local ok, instType = pcall(function()
+        return select(2, IsInInstance())
+    end)
+    local inBg = ok and instType == "pvp"
+    local move = db.moveBgWidget and inBg
+    -- capture des ancres d'origine (une seule fois)
+    if not bgWidgetOriginal then
+        local point, relTo, relPoint, x, y = fr:GetPoint(1)
+        if not point then return end
+        bgWidgetOriginal = {
+            point = point, relTo = relTo, relPoint = relPoint,
+            x = x or 0, y = y or 0,
+        }
+    end
+    -- prudence : jamais toucher les ancres en combat ; la boucle 5 Hz
+    -- reapplique des la fin du combat
+    if InCombatLockdown() then return end
+    if move then
+        -- ALIGNEMENT AUTOMATIQUE (dark-105/106) : le widget est aligne
+        -- AU MEME NIVEAU (Y) que la ligne de buffs - pas en dessous
+        -- (retour utilisateur : "au meme niveau, un peu moins decalÃ©
+        -- vers le bas")
+        local buffs = _G["BuffFrame"]
+        local okb2, bTop = pcall(function()
+            return buffs and buffs:GetTop()
+        end)
+        -- hauteur (Y) de reference : le haut de la ligne de buffs,
+        -- MAIS centrage horizontal sur UIPARENT (centre haut de
+        -- l'ecran), PAS sur le container des buffs - l'ancrage sur
+        -- BuffFrame centrait le widget sur la ligne de buffs et le
+        -- faisait chevaucher les icones (retour utilisateur dark-106)
+        local oku2, uiTop = pcall(function()
+            return UIParent:GetTop()
+        end)
+        fr:ClearAllPoints()
+        if buffs and okb2 and type(bTop) == "number"
+            and oku2 and type(uiTop) == "number" then
+            -- meme niveau vertical que la ligne de buffs, centre en
+            -- haut de l'ecran
+            local dy = uiTop - bTop
+            fr:SetPoint("TOP", UIParent, "TOP", 0, -dy)
+        elseif bgWidgetOriginal.relTo then
+            fr:SetPoint(bgWidgetOriginal.point, bgWidgetOriginal.relTo,
+                bgWidgetOriginal.relPoint,
+                bgWidgetOriginal.x, bgWidgetOriginal.y)
+        else
+            fr:SetPoint(bgWidgetOriginal.point, "UIParent",
+                bgWidgetOriginal.point,
+                bgWidgetOriginal.x, bgWidgetOriginal.y)
+        end
+        bgWidgetApplied = true
+    elseif bgWidgetApplied then
+        fr:ClearAllPoints()
+        if bgWidgetOriginal.relTo then
+            fr:SetPoint(bgWidgetOriginal.point, bgWidgetOriginal.relTo,
+                bgWidgetOriginal.relPoint,
+                bgWidgetOriginal.x, bgWidgetOriginal.y)
+        else
+            fr:SetPoint(bgWidgetOriginal.point, "UIParent",
+                bgWidgetOriginal.point,
+                bgWidgetOriginal.x, bgWidgetOriginal.y)
+        end
+        bgWidgetApplied = false
+    end
+end
+
+-- =============================
+-- Logique : barre de reputation en BG (montee au niveau principal)
+-- =============================
+-- En BG, la barre d'honneur masquee libere l'emplacement de la barre
+-- principale (MainStatusTrackingBarContainer, alpha 0). On y monte la
+-- barre de reputation (SecondaryStatusTrackingBarContainer) : elle ne
+-- descend PLUS sous la barre principale et ne chevauche plus le widget
+-- d'avancement du BG. Condition : BG + barre d'honneur masquee (sinon
+-- les deux barres se superposeraient). Ancres d'origine capturees et
+-- restaurees hors BG (ou option desactivee). Reapplication a chaque
+-- passage : le client replace ses barres en continu.
+local repBarOriginal = nil
+local repBarApplied = false
+local function ApplyBgRepBarPosition()
+    local sec = _G["SecondaryStatusTrackingBarContainer"]
+    local main = _G["MainStatusTrackingBarContainer"]
+    if not sec or not main then return end
+    local ok, instType = pcall(function()
+        return select(2, IsInInstance())
+    end)
+    local inBg = ok and instType == "pvp"
+    -- uniquement si la barre d'honneur est masquee (emplacement libre)
+    local move = db.bgRepUp and inBg and db.hideHonorBg
+    if not repBarOriginal then
+        local point, relTo, relPoint, x, y = sec:GetPoint(1)
+        if not point then return end
+        repBarOriginal = {
+            point = point, relTo = relTo, relPoint = relPoint,
+            x = x or 0, y = y or 0,
+        }
+    end
+    -- garde anti-combat : la boucle reapplique des la fin du combat
+    if InCombatLockdown() then return end
+    if move then
+        -- copie l'ancre de la barre principale (emplacement libre)
+        local point, relTo, relPoint, x, y = main:GetPoint(1)
+        if not point then return end
+        sec:ClearAllPoints()
+        if relTo then
+            sec:SetPoint(point, relTo, relPoint, x, y)
+        else
+            sec:SetPoint(point, "UIParent", point, x, y)
+        end
+        repBarApplied = true
+    elseif repBarApplied then
+        sec:ClearAllPoints()
+        if repBarOriginal.relTo then
+            sec:SetPoint(repBarOriginal.point, repBarOriginal.relTo,
+                repBarOriginal.relPoint,
+                repBarOriginal.x, repBarOriginal.y)
+        else
+            sec:SetPoint(repBarOriginal.point, "UIParent",
+                repBarOriginal.point,
+                repBarOriginal.x, repBarOriginal.y)
+        end
+        repBarApplied = false
     end
 end
 
@@ -2250,9 +2437,11 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-99")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-107")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
+    print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
+        .. (honorBarHidden and "masquee (alpha 0)" or "visible"))
     print("|cff00ff00[PersoUIForever]|r Textures teintees au dernier passage : "
         .. darkTintCount)
     for _, entry in ipairs(DARK_FRAMES) do
@@ -2576,6 +2765,14 @@ mainWatcher:SetScript("OnUpdate", function(self, elapsed)
     -- Cible de cible : REPOSITIONNEE a chaque passage pour
     -- contrer les repositionnements du client, comme le bouton Social
     ApplyTotPosition()
+    -- Barre d'honneur BG : masquee en champ de bataille (alpha 0,
+    -- sans relancer la mise en page du client)
+    UpdateHonorBarHide()
+    -- Widget d'avancement du BG : decale sous les barres de statut
+    ApplyBgWidgetPosition()
+    -- Barre de reputation en BG : montee a l'emplacement libre de la
+    -- barre principale (honneur masque)
+    ApplyBgRepBarPosition()
 
     -- Bouton "Quitter le vehicule" : relance la recuperation tant
     -- qu'elle n'a pas reussi (le bouton peut naitre plus tard),
@@ -2830,9 +3027,41 @@ local function BuildOptions()
     )
 
     -- ==========================================
+    -- Section 2b : Barres de statut
+    -- ==========================================
+    local sec2b = MakeSection(sliderY, "Barres de statut")
+    local cbHonorBg = MakeCheckbox(
+        sec2b,
+        "Masquer la barre d'honneur en champ de bataille",
+        "Le client affiche par erreur une barre d'honneur (0/5500, style retail) en BG. Cette option la masque. La frame reste affichee pour le client : la barre de reputation secondaire ne bouge pas et ne prend pas la place de la barre principale.",
+        function() return db.hideHonorBg end,
+        function(v) db.hideHonorBg = v end
+    )
+    local cbBgWidget = MakeCheckbox(
+        cbHonorBg,
+        "Decaler le widget d'avancement du BG sous les barres",
+        "En BG, le widget de progression (score) s'affiche a une position fixe qui ne tient pas compte des barres de statut et les recouvre. Cette option l'aligne automatiquement juste sous la ligne de buffs, au niveau des barres ; hors BG, il revient a sa position d'origine.",
+        function() return db.moveBgWidget end,
+        function(v)
+            db.moveBgWidget = v
+            ApplyBgWidgetPosition()
+        end
+    )
+    local cbBgRepUp = MakeCheckbox(
+        cbBgWidget,
+        "Monter la barre de reputation a la place de la barre principale en BG",
+        "En BG, la barre d'honneur etant masquee, l'emplacement de la barre principale est libre : la barre de reputation y monte et ne descend plus dans la zone du widget de progression. Necessite l'option de masquage de la barre d'honneur. Hors BG, la barre revient a sa position d'origine.",
+        function() return db.bgRepUp end,
+        function(v)
+            db.bgRepUp = v
+            ApplyBgRepBarPosition()
+        end
+    )
+
+    -- ==========================================
     -- Section 3 : Bouton Social
     -- ==========================================
-    local sec3 = MakeSection(sliderY, "Bouton Social")
+    local sec3 = MakeSection(cbBgRepUp, "Bouton Social")
     local cbSocial = MakeCheckbox(
         sec3,
         "Deplacer le bouton Social (QuickJoinToastButton)",
