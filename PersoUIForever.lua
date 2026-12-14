@@ -1106,6 +1106,66 @@ local DARK_FRAMES = {
       maxDepth = 6, hookUnnamed = true, hookNamed = true,
       fileIdOnly = true, fileIdMinSize = 40,
       tintFileIds = { [4902602] = true, [8474117] = true } },
+    -- Gestionnaire d'horloge (fstack : TimeManagerFrame.NineSlice,
+    -- .TopEdge, TopTileStreaks, TimeManagerFrameBg + le chronometre
+    -- TimeManagerStopwatchFrame enfant) : meme modele NineSlice + Bg
+    -- + TopTileStreaks que ChannelFrame/SocialUIFrame. Fenetres NON
+    -- OUVERTES par defaut : la resolution dynamique + le hook OnShow
+    -- les prennent en charge des leur premiere ouverture. Les croix
+    -- de fermeture et les petites icones restent protegees par les
+    -- mecanismes existants (DARK_SKIP_DESCEND "CloseButton" dark-85,
+    -- filtre de taille des icones) - pas de X tout noir ni de fenetre
+    -- entierement noire (les champs texte et boutons ne sont pas
+    -- touches par la descente)
+    { name = "TimeManagerFrame", allowBackground = true, unnamedDepth = -1 },
+    -- Chronometre (source fstack : Blizzard_TimeManager.xml:265,
+    -- StopwatchTabFrame + StopwatchTabFrameMiddle, l'onglet du
+    -- chronometre) : meme modele, entree separee car la frame onglet
+    -- est autonome
+    -- bordure DROITE du chronometre : frame enfant SANS NOM
+    -- (fstack : StopwatchFrame.b63c1110, source
+    -- Blizzard_TimeManager.xml:206) - unnamedDepth = 1 l'atteint
+    -- (unnamedDepth = -1 protegeait la texture en ignorant les sans
+    -- noms). Les chiffres du chrono sont des FontStrings, jamais
+    -- touches par la teinte
+    { name = "StopwatchFrame", allowBackground = true, unnamedDepth = 1 },
+    { name = "StopwatchTabFrame", allowBackground = true, unnamedDepth = -1 },
+    { name = "TimeManagerStopwatchFrame", allowBackground = true, unnamedDepth = -1 },
+    -- Calendrier (fstack : CalendarFrame + CalendarFrameTopMiddle
+    -- Texture, source Blizzard_Calendar.xml:5) : fenetre SANS
+    -- descente dans les boutons (pas de descendButtons) - les cases
+    -- des jours et leurs evenements (fonds verts/violets, icones,
+    -- decorations de fete) sont des boutons, jamais touches ;
+    -- unnamedDepth = -1 : seules les textures NOMMEES de la fenetre
+    -- sont teintees (barre superieure, fond), les icones sans nom
+    -- protegees. Le navigateur de mois, le filtre et la croix de
+    -- fermeture gardent leurs couleurs (CloseButton exclu, dark-85)
+    { name = "CalendarFrame", allowBackground = true, unnamedDepth = -1 },
+    -- Minicarte de champ de bataille (fstack :
+    -- BattlefieldMapFrame + .BorderFrame + .ScrollContainer.Child
+    -- + .TiledBackground nomme) : la carte BG. unnamedDepth = -1 :
+    -- les enfants SANS NOM a haut niveau frame (fstack : Child.
+    -- fc6b8890, .5d18c850...) sont les ICONES D'OBJECTIFS du BG
+    -- (cimetieres, tours, drapeaux) - JAMAIS teintees ; seules les
+    -- textures NOMMEES passent en dark (le fond TiledBackground,
+    -- la bordure BorderFrame via ses regions nommees/NineSlice par
+    -- DarkenModernBorder). Le rendu de la carte elle-meme n'est pas
+    -- une texture de frame : intact
+    { name = "BattlefieldMapFrame", allowBackground = true, unnamedDepth = 1 },
+    -- SUITE dark-114/115 : l'entree directe "BattlefieldMapFrame.
+    -- BorderFrame" est INUTILE - preuve /puistate : cette frame
+    -- n'est pas dans _G (les enfants nommes de Blizzard ne sont
+    -- pas des globaux). La bordure dorÃ©e reste intacte car sur ce
+    -- client les NOMS des textures de BorderFrame (fstack : .Right,
+    -- .TopRight...) sont INACCESSIBLES en Lua (valeur secrete du
+    -- taint, meme phenomene que le Header du traqueur, dark-94/96) :
+    -- le moteur les voit SANS NOM, et unnamedDepth = -1 interdisait
+    -- toute teinte sans nom. unnamedDepth = 1 : les textures sans
+    -- nom de la profondeur 1 (BorderFrame et le tab de titre) sont
+    -- teintees ; les ICONES D'OBJECTIFS du BG (fstack : Child.fc6b*,
+    -- pin frames aux niveaux 3-5) sont bien plus profondes et restent
+    -- protegees
+    -- (entree retiree : BattlefieldMapFrame.BorderFrame)
     -- Fenetres complementaires (fstack) : macros, panneau des
     -- parametres, gestion des addons, assistance/GM, mode edition
     { name = "MacroFrame", allowBackground = true, unnamedDepth = -1 },
@@ -2477,7 +2537,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-109")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-115")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
