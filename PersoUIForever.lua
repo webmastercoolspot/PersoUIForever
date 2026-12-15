@@ -1238,7 +1238,15 @@ local DARK_FRAMES = {
     -- des coins sont inaccessibles en Lua -> unnamedDepth = 1 +
     -- bigOnly + noShapeCheck, recette panneau raid dark-106) et les
     -- boutons/emplacements proteges par les regles du moteur
-    -- Tableau des scores de champ de bataille (touche H en BG)
+    -- Tableau des scores de champ de bataille (touche H en BG).
+    -- dark-130 : le vrai nom sur ce client est PVPMatchScoreboard
+    -- (fstack : PVPMatchScoreboard + .NineSlice.TopLeftCorner) -
+    -- le nom classique BattlegroundScoreFrame est garde en seconde
+    -- entree au cas ou le client l'expose aussi. Recette standard :
+    -- les lignes de joueurs sont des boutons (jamais descendus),
+    -- les icones de classe protegees par le filtre de forme
+    { name = "PVPMatchScoreboard", allowBackground = true,
+      unnamedDepth = -1 },
     { name = "BattlegroundScoreFrame", allowBackground = true,
       unnamedDepth = 1, bigOnly = true, noShapeCheck = true },
     -- Popups de confirmation ("Etes-vous sur...", abandon...) :
@@ -2672,7 +2680,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-129")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-130")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
