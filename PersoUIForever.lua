@@ -1174,7 +1174,17 @@ local DARK_FRAMES = {
     -- par le mot-cle "Portrait", les icones pieces d'or/argent
     -- protegees par le filtre de forme. Ouverte seulement chez un
     -- PNJ marchand : resolution dynamique + hook OnShow
-    { name = "MerchantFrame", allowBackground = true, unnamedDepth = -1 },
+    -- dark-132/133 : skipDescendKeywords - le contenu (liste
+    -- d'objets, changement de page/onglet rachat) garde son parchemin
+    -- clair et son texte naturel (choix utilisateur) ; seuls le
+    -- header, la bordure et le bas de la fenetre restent en dark.
+    -- "Inset" : le fond de la zone (retourne clair, dark-132 valide).
+    -- "Item" : les EMPACEMENTS (fstack : MerchantItem1..N) - leur nom
+    -- ne contient PAS "Button" donc la garde des boutons ne jouait
+    -- pas et la descente teignait leur art de slot (dark-133) ;
+    -- couvre aussi l'emplacement de rachat (MerchantBuyBackItem)
+    { name = "MerchantFrame", allowBackground = true,
+      unnamedDepth = -1, skipDescendKeywords = { "Inset", "Item" } },
     -- Hotel des ventes (fstack : AuctionHouseFrame + .NineSlice +
     -- .NineSlice.TopEdge + TopTileStreaks + AuctionHouseFrameBg) :
     -- meme modele NineSlice + Bg + TopTileStreaks que ChannelFrame/
@@ -1704,6 +1714,21 @@ local function DarkenFrameDeep(fr, depth, maxDepth, entry)
             -- enfants NOMMES restent teintees normalement
             if entry.skipNameless and cn == "" then
                 skip = true
+            end
+            -- entry.skipDescendKeywords (dark-132, MerchantFrame) :
+            -- ne pas descendre dans les frames dont le NOM contient
+            -- un de ces mots - ex. "Inset" pour garder la zone de
+            -- CONTENU du marchand (liste d'objets) dans son etat
+            -- d'origine (parchemin clair, texte naturel) : seuls le
+            -- header, la bordure et le bas restent teintes
+            if not skip and cn ~= ""
+                and entry.skipDescendKeywords then
+                for _, kw in ipairs(entry.skipDescendKeywords) do
+                    if cn:find(kw, 1, true) then
+                        skip = true
+                        break
+                    end
+                end
             end
             -- GARDE SANS NOM (dark-94, ETENDUE dark-96) : sur ce
             -- client, le nom de certains boutons est INACCESSIBLE
@@ -2688,7 +2713,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-131")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-133")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
