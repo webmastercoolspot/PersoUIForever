@@ -1337,12 +1337,17 @@ local DARK_FRAMES = {
     -- du popup sont exclues d'office). Boutons Entrer en bataille /
     -- Quitter la file : boutons, jamais descendus
     { name = "PVPReadyDialog", allowBackground = true,
-      unnamedDepth = -1, allowPVP = true },
+      unnamedDepth = -1, allowPVP = true,
+      namedExcludes = { "Faction", "Emblem", "Logo" } },
     -- dark-138 : la bordure de la BARRE (StatusBarBorder) restait
     -- doree : son nom contient "Status", exclu AVANT "Timer" dans
     -- DARK_EXCLUDES (protection des barres de vie/mana) -> le lever
     -- dark-136 ne jouait jamais. allowTimer leve MAINTENANT aussi
     -- "Status" pour cette entree.
+    -- dark-141 : le LOGO DE FACTION qui apparait apres le 1 (le
+    -- depart du combat) etait teint par allowTimer/allowPVP - memes
+    -- exclusions nommees que les chiffres (Faction/Emblem/Logo),
+    -- sur les DEUX popups BG ; c'est du contenu, jamais une bordure
     -- dark-140 : les GROS CHIFFRES du decompte final (10, 9, 8...)
     -- etaient teints par allowTimer (ils portent "Timer" dans leur
     -- nom, comme tout le popup) et devenaient illisibles - exclus par
@@ -1358,7 +1363,8 @@ local DARK_FRAMES = {
     -- dynamique, l'entree ne s'applique qu'en file d'attente
     { name = "TimerTracker", allowBackground = true,
       unnamedDepth = -1, allowTimer = true, descendBars = true,
-      namedExcludes = { "Digit", "Number" } },
+      namedExcludes = { "Digit", "Number", "Faction",
+        "Emblem", "Logo" } },
     -- ==== fin dark-134 ====
     -- Fenetres complementaires (fstack) : macros, panneau des
     -- parametres, gestion des addons, assistance/GM, mode edition
@@ -1490,7 +1496,8 @@ local function DarkenFrameTextures(fr, depth, entry)
     for _, region in ipairs(regions) do
         if region.IsObjectType and region:IsObjectType("Texture") then
             allTex[#allTex + 1] = region
-            local rn = (region.GetName and region:GetName()) or ""
+            local okrn, rn = pcall(region.GetName, region)
+            if not okrn or type(rn) ~= "string" then rn = "" end
             if type(rn) ~= "string" then rn = "" end
             if rn == "" then
                 unnamed[#unnamed + 1] = region
@@ -1758,11 +1765,14 @@ local function DarkenFrameDeep(fr, depth, maxDepth, entry)
     local ok, children = pcall(function() return { fr:GetChildren() } end)
     if ok and children then
         for _, child in ipairs(children) do
-            local cn = (child.GetName and child:GetName()) or ""
-            -- garde de type : sur ce client, certains widgets renvoient
-            -- un nom non-string, ce qui faisait echouer cn:find et
-            -- avortait toute la boucle dark avant les correctifs
-            if type(cn) ~= "string" then cn = "" end
+            -- garde TAINT (dark-142, trace TradeFrame) : certaines
+            -- frames SECRETES font JETER GetName() (objet interdit
+            -- au code d'addon) au lieu de renvoyer nil - l'appel
+            -- direct faisait planter toute la passe dark a l'ouverture
+            -- de l'echange. pcall systematique + garde de type : sur
+            -- ce client, d'autres widgets renvoient un nom non-string
+            local okcn, cn = pcall(child.GetName, child)
+            if not okcn or type(cn) ~= "string" then cn = "" end
             local skip = false
             -- BOUTONS DE MINIMISATION : jamais teints, quel que
             -- soit descendButtons (trace fstack : QuestObjectiveTracker.
@@ -1892,7 +1902,8 @@ local function HookTooltipTextures(fr, depth)
     if ok and regions then
         for _, r in ipairs(regions) do
             if r.IsObjectType and r:IsObjectType("Texture") then
-                local rn = (r.GetName and r:GetName()) or ""
+                local okrn, rn = pcall(r.GetName, r)
+                if not okrn or type(rn) ~= "string" then rn = "" end
                 if type(rn) ~= "string" then rn = "" end
                 -- on ne touche pas les barres (vie dans le tooltip)
                 -- ni les icones : uniquement l'art de bordure/fond
@@ -1937,7 +1948,8 @@ local function HookTooltipTextures(fr, depth)
             -- re-noircissait le bouton a chaque recoloration du
             -- client. On saute desormais les enfants nommes
             -- "Button"/"Close", comme le fait la boucle dark
-            local cbn = (c.GetName and c:GetName()) or ""
+            local okcbn, cbn = pcall(c.GetName, c)
+            if not okcbn or type(cbn) ~= "string" then cbn = "" end
             if type(cbn) ~= "string" then cbn = "" end
             if not cbn:find("Button", 1, true)
                 and not cbn:find("Close", 1, true) then
@@ -2108,7 +2120,8 @@ local function UpdateDarkTooltips()
                     end)
                     if okc and kids then
                         for _, c in ipairs(kids) do
-                            local cn = (c.GetName and c:GetName()) or ""
+                            local okcn2, cn = pcall(c.GetName, c)
+                            if not okcn2 or type(cn) ~= "string" then cn = "" end
                             if type(cn) ~= "string" then cn = "" end
                             if cn:find("Tooltip", 1, true) then
                                 OverrideTooltipBackdrop(name .. "." .. cn, c)
@@ -2783,7 +2796,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-140")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-142")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
@@ -3049,7 +3062,8 @@ SlashCmdList.PERSOUIDUMP = function(msg)
         if ok and regions then
             for _, r in ipairs(regions) do
                 if r.IsObjectType and r:IsObjectType("Texture") then
-                    local rn = (r.GetName and r:GetName()) or "(sans nom)"
+                    local okrn2, rn = pcall(r.GetName, r)
+                    if not okrn2 or type(rn) ~= "string" then rn = "(sans nom)" end
                     -- couleur de teinte actuelle : l'or standard du
                     -- client est (1.00, 0.82, 0.00) - c'est ainsi qu'on
                     -- identifie la texture responsable d'une bordure
@@ -3072,7 +3086,8 @@ SlashCmdList.PERSOUIDUMP = function(msg)
         local okc, children = pcall(function() return { f:GetChildren() } end)
         if okc and children then
             for _, c in ipairs(children) do
-                local cn = (c.GetName and c:GetName()) or "(sans nom)"
+                local okcn3, cn = pcall(c.GetName, c)
+                if not okcn3 or type(cn) ~= "string" then cn = "(sans nom)" end
                 print(string.format("  %s Frame: %s", string.rep("  ", depth), cn))
                 dump(c, depth + 1)
             end
