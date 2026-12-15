@@ -1343,6 +1343,12 @@ local DARK_FRAMES = {
     -- DARK_EXCLUDES (protection des barres de vie/mana) -> le lever
     -- dark-136 ne jouait jamais. allowTimer leve MAINTENANT aussi
     -- "Status" pour cette entree.
+    -- dark-140 : les GROS CHIFFRES du decompte final (10, 9, 8...)
+    -- etaient teints par allowTimer (ils portent "Timer" dans leur
+    -- nom, comme tout le popup) et devenaient illisibles - exclus par
+    -- namedExcludes "Digit"/"Number" pour rester dans leur rouge/dore
+    -- d'origine (choix utilisateur : la bordure en noir, les chiffres
+    -- lisibles)
     -- Timer d'attente avant lancement d'un BG (fstack :
     -- TimerTracker + TimerTrackerTimer1 + TimerTrackerTimer1Border
     -- + TimerTrackerTimer1StatusBar) : la bordure nommee est
@@ -1351,7 +1357,8 @@ local DARK_FRAMES = {
     -- lisible ; les timers sont crees dynamiquement -> resolution
     -- dynamique, l'entree ne s'applique qu'en file d'attente
     { name = "TimerTracker", allowBackground = true,
-      unnamedDepth = -1, allowTimer = true, descendBars = true },
+      unnamedDepth = -1, allowTimer = true, descendBars = true,
+      namedExcludes = { "Digit", "Number" } },
     -- ==== fin dark-134 ====
     -- Fenetres complementaires (fstack) : macros, panneau des
     -- parametres, gestion des addons, assistance/GM, mode edition
@@ -2776,7 +2783,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-139")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-140")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
