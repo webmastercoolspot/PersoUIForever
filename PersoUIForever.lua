@@ -1229,6 +1229,58 @@ local DARK_FRAMES = {
     -- texte. Ouverte seulement lors d'un echange : resolution
     -- dynamique + hook OnShow
     { name = "TradeFrame", allowBackground = true, unnamedDepth = -1 },
+    -- ==== dark-125 : fenetres restantes utilisees par le joueur ====
+    -- (les autres - QuestFrame, GossipFrame, TaxiFrame, haut-faits,
+    -- codex, ecuries, PVP, file d'attente - sont remplacees par des
+    -- addons, aucun besoin). Toutes du template SharedUIPanelTemplates :
+    -- recette complete d'entree avec bordure NineSlice SECRETE
+    -- pre-traitee (meme piege que MailFrame/minicarte BG : les noms
+    -- des coins sont inaccessibles en Lua -> unnamedDepth = 1 +
+    -- bigOnly + noShapeCheck, recette panneau raid dark-106) et les
+    -- boutons/emplacements proteges par les regles du moteur
+    -- Tableau des scores de champ de bataille (touche H en BG)
+    { name = "BattlegroundScoreFrame", allowBackground = true,
+      unnamedDepth = 1, bigOnly = true, noShapeCheck = true },
+    -- Popups de confirmation ("Etes-vous sur...", abandon...) :
+    -- boutons et texte jamais touches (boutons + FontStrings)
+    { name = "StaticPopup1", allowBackground = true,
+      unnamedDepth = 1, bigOnly = true, noShapeCheck = true },
+    { name = "StaticPopup2", allowBackground = true,
+      unnamedDepth = 1, bigOnly = true, noShapeCheck = true },
+    { name = "StaticPopup3", allowBackground = true,
+      unnamedDepth = 1, bigOnly = true, noShapeCheck = true },
+    { name = "StaticPopup4", allowBackground = true,
+      unnamedDepth = 1, bigOnly = true, noShapeCheck = true },
+    -- Separation de pile (choix de quantite) : MILIEU entre dark-125
+    -- (tout noir : boutons et header noircis par noShapeCheck) et
+    -- dark-126 (plus de dark du tout : le fond de cette fenetre est
+    -- une texture SANS NOM). unnamedDepth = 1 AVEC le filtre de
+    -- forme actif (contrairement a dark-125) : les bandes de fond/
+    -- bordure sont teintees, les CARRES (boutons OK/Annuler, art du
+    -- header) restent proteges par IsContentTexture - la meme
+    -- config que la minicarte BG (dark-115), validee.
+    -- dark-128/129 : les boutons OK/Annuler gardent leur art ROUGE
+    -- (choix utilisateur : coherence avec les autres fenetres ou les
+    -- boutons ne sont jamais mis en dark). excludeKeywords "Button"
+    -- (dark-128) n'a PAS marche : les noms OkayButton/CancelButton
+    -- sont SECRETS (taint, preuve fstack) -> skipNameless (nouveau
+    -- drapeau moteur) coupe toute descente sans nom pour cette entree
+    { name = "StackSplitFrame", allowBackground = true,
+      unnamedDepth = 1, skipNameless = true },
+    -- Essayage (maj-clic sur un objet) : RETOUR a la recette
+    -- standard (dark-125 noircissait le FOND derriere le personnage
+    -- - choix utilisateur : ce fond reste visible pour le rendu
+    -- des tenues ; le modele est de toute facons exclu, "Model"
+    -- dans DARK_SKIP_DESCEND ; boutons et onglets proteges)
+    { name = "DressUpFrame", allowBackground = true,
+      unnamedDepth = -1 },
+    -- Banque : RETOUR a la recette standard (dark-125 rendait les
+    -- ONGLETS invisibles - retour aux textures nommees seulement ;
+    -- emplacements et pieces d'or proteges par les boutons et le
+    -- filtre de forme)
+    { name = "BankFrame", allowBackground = true,
+      unnamedDepth = -1 },
+    -- ==== fin dark-125 ====
     -- Fenetres complementaires (fstack) : macros, panneau des
     -- parametres, gestion des addons, assistance/GM, mode edition
     { name = "MacroFrame", allowBackground = true, unnamedDepth = -1 },
@@ -1622,6 +1674,19 @@ local function DarkenFrameDeep(fr, depth, maxDepth, entry)
             -- MinimizeButton et leurs 2 textures sans nom - l'icone
             -- doit rester intacte dans tous les modules du traqueur)
             if cn:find("Minimize", 1, true) then
+                skip = true
+            end
+            -- entry.skipNameless (dark-129, StackSplitFrame) : ne
+            -- JAMAIS descendre dans les frames SANS NOM de cette
+            -- entree. Trace fstack : StackSplitFrame.OkayButton/
+            -- CancelButton (art rouge OkayButton.Middle) - leurs
+            -- noms sont SECRETS (taint) donc vus "sans nom", trop
+            -- larges (> 34 px) pour la garde des petits boutons,
+            -- et aucune exclusion par nom ne peut jouer ; la descente
+            -- teignait leur art. Le drapeau coupe TOUTE descente sans
+            -- nom pour l'entree : les textures de la racine et des
+            -- enfants NOMMES restent teintees normalement
+            if entry.skipNameless and cn == "" then
                 skip = true
             end
             -- GARDE SANS NOM (dark-94, ETENDUE dark-96) : sur ce
@@ -2607,7 +2672,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-124")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-129")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
