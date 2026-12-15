@@ -1183,6 +1183,52 @@ local DARK_FRAMES = {
     -- gardent leurs couleurs. Ouverte seulement chez un commissaire
     -- priseur : resolution dynamique + hook OnShow
     { name = "AuctionHouseFrame", allowBackground = true, unnamedDepth = -1 },
+    -- Boite aux lettres (fstack : MailFrame + .NineSlice +
+    -- .NineSlice.TopEdge + TopTileStreaks + MailFrameBg + InboxFrame
+    -- enfant) : meme modele NineSlice + Bg + TopTileStreaks que
+    -- ChannelFrame/SocialUIFrame/AuctionHouseFrame. Les lettres et
+    -- boutons (Precedent/Tout ouvrir/Suivant, envoi) sont des
+    -- boutons, jamais descendus ; les pieces d'or protegees par le
+    -- filtre de forme. Ouverte seulement a une boite aux lettres :
+    -- resolution dynamique + hook OnShow
+    -- Bordure NineSlice (fstack : .NineSlice + enfant sans nom
+    -- .5d...), meme PIEGE que la minicarte BG (dark-115) et la
+    -- lecture de courrier (dark-123) : les noms des coins sont
+    -- inaccessibles en Lua (secrets du taint) -> textures sans nom,
+    -- unnamedDepth = -1 les interdisait, et le filtre de forme les
+    -- aurait pris pour des icones. Recette du panneau raid (dark-106)
+    -- : descente 1 niveau sans filtre de forme, grandes textures
+    -- seulement (bigOnly protege les icones internes) ; les lettres
+    -- de la boite de reception sont des boutons, jamais touchees
+    { name = "MailFrame", allowBackground = true, unnamedDepth = 1,
+      bigOnly = true, noShapeCheck = true },
+    -- Lecture d'un courrier ouvert (fstack : OpenMailFrame, meme
+    -- template SharedUIPanelTemplates.xml:573 que MailFrame) : les
+    -- boutons Repondre/Suppr./Fermer, l'icone de l'objet joint et
+    -- le texte du courrier ne sont pas touches (boutons et
+    -- FontStrings) ; fond et bordure passes en dark
+    -- namedExcludes "Stationery" (fstack :
+    -- OpenStationeryBackgroundLeft/Right) : le papier a lettre du
+    -- message reste CLAIR - le teindre rendait le courrier illisible
+    -- (texte naturel noir sur papier noir, dark-119 a 121).
+    -- Bordure NineSlice (fstack : .NineSlice.BottomRightCorner)
+    -- restee DOREE : comme la minicarte BG (dark-115), les noms de
+    -- ses coins sont inaccessibles en Lua (secrets du taint) ->
+    -- textures sans nom pour le moteur, et unnamedDepth = -1 les
+    -- interdisait. Recette du panneau raid (dark-106) : descente 1
+    -- niveau SANS filtre de forme (les coins carres seraient pris
+    -- pour des icones), grandes textures seulement (bigOnly protege
+    -- les petites icones internes)
+    { name = "OpenMailFrame", allowBackground = true, unnamedDepth = 1,
+      bigOnly = true, noShapeCheck = true,
+      namedExcludes = { "Stationery" } },
+    -- Echange entre joueurs (fstack : TradeFrame, meme template
+    -- SharedUIPanelTemplates.xml:573 que MailFrame/MerchantFrame) :
+    -- les emplacements d'objets sont des boutons (jamais descendus),
+    -- l'or protege par le filtre de forme, les encheres/montants en
+    -- texte. Ouverte seulement lors d'un echange : resolution
+    -- dynamique + hook OnShow
+    { name = "TradeFrame", allowBackground = true, unnamedDepth = -1 },
     -- Fenetres complementaires (fstack) : macros, panneau des
     -- parametres, gestion des addons, assistance/GM, mode edition
     { name = "MacroFrame", allowBackground = true, unnamedDepth = -1 },
@@ -2127,6 +2173,13 @@ local function UpdateDarkFrames()
             end
         end
         UpdateDarkTooltips()
+        -- Courrier (dark-122) : le bloc police blanche est RETIRE -
+        -- la vraie cause de l'illisibilite etait le PAPIER A LETTRE
+        -- (OpenStationeryBackgroundLeft/Right, textures nommees)
+        -- noirci par la teinte : le texte naturel ressortait noir sur
+        -- noir. Le papier est desormais EXCLU de la teinte (voir
+        -- namedExcludes "Stationery" sur l'entree OpenMailFrame) : il
+        -- reste parchemin clair, le texte garde sa couleur d'origine
     end)
     if not ok then
         darkLastError = tostring(err)
@@ -2554,7 +2607,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-117")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-124")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
