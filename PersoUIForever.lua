@@ -1364,7 +1364,8 @@ local DARK_FRAMES = {
     { name = "TimerTracker", allowBackground = true,
       unnamedDepth = -1, allowTimer = true, descendBars = true,
       namedExcludes = { "Digit", "Number", "Faction",
-        "Emblem", "Logo" } },
+        "Emblem", "Logo" },
+      protectFactionCrest = true },
     -- ==== fin dark-134 ====
     -- Fenetres complementaires (fstack) : macros, panneau des
     -- parametres, gestion des addons, assistance/GM, mode edition
@@ -1420,10 +1421,30 @@ local DARK_FRAMES = {
     -- (liens d'objets, comparaisons d'objets). "AddonTooltip" est
     -- l'infobulle du client Forever (buffs des cadres d'unite),
     -- identifiee grace au chasseur /puihunt
-    { name = "GameTooltip", allowBackground = true, unnamedDepth = 2 },
-    { name = "ItemRefTooltip", allowBackground = true, unnamedDepth = 2 },
-    { name = "ShoppingTooltip1", allowBackground = true, unnamedDepth = 2 },
-    { name = "ShoppingTooltip2", allowBackground = true, unnamedDepth = 2 },
+    -- dark-147 : les tooltips ne sont PAS dans _G sur ce client
+    -- (preuve /puidump find Tip : "Aucune frame") -> la passe
+    -- generique UpdateDarkTooltips (scan _G "Tip", hooks dark-143/
+    -- 145) ne tourne JAMAIS : ces entrees nommees sont le VRAI
+    -- chemin. La comparaison d'objet equipe est la sous-frame
+    -- GameTooltipTooltip (trace /puitrace : tuiles de bordure 12x12
+    -- nommees GameTooltipTooltipTexture1..N) - le clignotement AH
+    -- est le combat recoloration-qualite vs notre passe periodique
+    -- sur CES textures. Hooks instantanes sur les 2 entrees reelles
+    -- (textures nommees ET sans nom) : re-noircissement meme frame
+    -- quand la couleur de rarete est reposee (SetVertexColor /
+    -- SetTexture / SetAtlas, tous hookes depuis dark-146)
+    { name = "GameTooltip", allowBackground = true,
+      unnamedDepth = 2, hookNamed = true, hookUnnamed = true },
+    { name = "ItemRefTooltip", allowBackground = true,
+      unnamedDepth = 2, hookNamed = true, hookUnnamed = true },
+    -- dark-144 : memes clignotements que la GameTooltip sur l'AH
+    -- (retour utilisateur : la tooltip de COMPARAISON d'objet equiPE
+    -- continuait de flasher) - hookNamed sur les deux tooltips de
+    -- comparaison, re-noircissement instantane comme dark-143
+    { name = "ShoppingTooltip1", allowBackground = true,
+      unnamedDepth = 2, hookNamed = true },
+    { name = "ShoppingTooltip2", allowBackground = true,
+      unnamedDepth = 2, hookNamed = true },
     -- Infobulle du client Forever (buffs des cadres d'unite) :
     -- traversee plus profonde, sa bordure peut etre imbricke
     -- (NineSlice comme le traqueur de quetes)
@@ -1460,21 +1481,46 @@ local function HookTextureVertex(tex)
     -- texture), on n'insiste pas et la boucle reste le filet de
     -- securite
     vertexHooked[tex] = "hooked"
+    -- garde commune anti-recoloration : declenchee par SetVertexColor
+    -- direct OU par un changement de texture (dark-146 : sur ce
+    -- client retail-like, la bordure des tooltips est coloree par
+    -- QUALITE d'objet via SetTexture/SetAtlas d'un art pre-colore
+    -- - les tooltips d'AH clignotaient entre la couleur de rarete
+    -- et notre noir, le hook SetVertexColor seul ne voyait rien)
+    local function reblack()
+        if vertexHooked[tex] == "applying" then return end
+        if db and db.darkBorders then
+            vertexHooked[tex] = "applying"
+            pcall(tex.SetVertexColor, tex, 0, 0, 0)
+            vertexHooked[tex] = "hooked"
+        end
+    end
     local okh = pcall(function()
         hooksecurefunc(tex, "SetVertexColor",
             function(self, r)
                 -- un hook de methode recoit self en premier ; r est
-                -- la composante ROUGE (nil si appel anormal)
-                if vertexHooked[tex] == "applying" then return end
-                if db and db.darkBorders
-                    and type(r) == "number" and r > 0 then
-                    vertexHooked[tex] = "applying"
-                    pcall(tex.SetVertexColor, tex, 0, 0, 0)
-                    vertexHooked[tex] = "hooked"
-                end
+                -- la composante ROUGE (nil si appel anormal) ; on ne
+                -- re-noircit que si une couleur non noire est posee
+                if type(r) == "number" and r > 0 then reblack() end
             end)
     end)
-    if not okh then
+    local okh2 = pcall(function()
+        hooksecurefunc(tex, "SetAtlas",
+            function()
+                -- n'importe quel atlas repose = art potentiellement
+                -- pre-colore, on re-noircit systematiquement
+                reblack()
+            end)
+    end)
+    local okh3 = pcall(function()
+        hooksecurefunc(tex, "SetTexture",
+            function()
+                -- n'importe quelle texture repose = art potentiellement
+                -- pre-colore, on re-noircit systematiquement
+                reblack()
+            end)
+    end)
+    if not okh or not okh2 or not okh3 then
         vertexHooked[tex] = "failed"
     end
 end
@@ -1545,7 +1591,15 @@ local function DarkenFrameTextures(fr, depth, entry)
             -- toutes ses petites instances
             if okp and type(tid) == "number" and tid == 8036209 then
                 local okS, tw = pcall(region.GetWidth, region)
-                if okS and type(tw) == "number" and tw < 50 then
+                -- dark-145 : entry.protectFactionCrest - le LOGO du
+                -- lancement de BG (TimerTracker) est une GRANDE
+                -- instance du blason (8036209) : la garde < 50 px ne
+                -- jouait pas et le logo etait teint ; pour cette
+                -- entree, TOUTES les instances du blason sont
+                -- protegees (l'art de bordure du popup est un autre
+                -- fileID, aucune collision)
+                if okS and type(tw) == "number"
+                    and (tw < 50 or entry.protectFactionCrest) then
                     darkTintCount = darkTintCount + 1
                     return
                 end
@@ -1878,6 +1932,21 @@ local TOOLTIP_ENTRY = {
     name = "Tooltips",
     allowBackground = true,
     unnamedDepth = 2,
+    -- dark-143 : clignotement de la tooltip d'item sur l'AH (retour
+    -- utilisateur) - quelque chose recolore la bordure en continu
+    -- (probable bordure coloree par la qualite de l'objet) et la
+    -- passe periodique re-noircissait a chaque intervalle -> flash
+    -- visible. hookNamed : les textures NOMMEES de la tooltip sont
+    -- toutes hook SetVertexColor, le re-noircissement est INSTANTANE
+    -- (meme frame), plus de flash. Ne concerne que les tooltips,
+    -- la recoloration par le jeu reste possible pour le reste.
+    hookNamed = true,
+    -- dark-145 : la tooltip de COMPARAISON (objet equipe, passee
+    -- par cette meme entree : le scan couvre toute frame "Tip")
+    -- continuait de clignoter - sa bordure recoloree par l'AH est
+    -- SANS NOM, hookNamed ne la couvrait pas ; hookUnnamed re-noircit
+    -- aussi les textures sans nom, instantanement
+    hookUnnamed = true,
 }
 
 -- Teinte TOUTES les infobulles existantes : discovery automatique
@@ -2796,7 +2865,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-142")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-147")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
