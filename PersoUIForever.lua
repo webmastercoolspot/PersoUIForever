@@ -1166,6 +1166,23 @@ local DARK_FRAMES = {
     -- pin frames aux niveaux 3-5) sont bien plus profondes et restent
     -- protegees
     -- (entree retiree : BattlefieldMapFrame.BorderFrame)
+    -- Marchand (fstack : MerchantFrame + .NineSlice + .NineSlice.
+    -- TopLeftCorner + .PortraitContainer) : bordure NineSlice
+    -- moderne geree par DarkenModernBorder (SetBorderColor + hook
+    -- anti-recoloration). Les articles du marchand sont des BOUTONS
+    -- (jamais descendus sans descendButtons), le portrait est exclu
+    -- par le mot-cle "Portrait", les icones pieces d'or/argent
+    -- protegees par le filtre de forme. Ouverte seulement chez un
+    -- PNJ marchand : resolution dynamique + hook OnShow
+    { name = "MerchantFrame", allowBackground = true, unnamedDepth = -1 },
+    -- Hotel des ventes (fstack : AuctionHouseFrame + .NineSlice +
+    -- .NineSlice.TopEdge + TopTileStreaks + AuctionHouseFrameBg) :
+    -- meme modele NineSlice + Bg + TopTileStreaks que ChannelFrame/
+    -- SocialUIFrame. Les objets en vente et les categories sont des
+    -- boutons/listes (jamais descendus), la recherche et les onglets
+    -- gardent leurs couleurs. Ouverte seulement chez un commissaire
+    -- priseur : resolution dynamique + hook OnShow
+    { name = "AuctionHouseFrame", allowBackground = true, unnamedDepth = -1 },
     -- Fenetres complementaires (fstack) : macros, panneau des
     -- parametres, gestion des addons, assistance/GM, mode edition
     { name = "MacroFrame", allowBackground = true, unnamedDepth = -1 },
@@ -2537,7 +2554,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-115")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-117")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
