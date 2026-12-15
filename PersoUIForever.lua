@@ -1344,6 +1344,13 @@ local DARK_FRAMES = {
     -- DARK_EXCLUDES (protection des barres de vie/mana) -> le lever
     -- dark-136 ne jouait jamais. allowTimer leve MAINTENANT aussi
     -- "Status" pour cette entree.
+    -- dark-148 : identification REELLE du logo (trace /puitrace,
+    -- validee en jeu) : TimerTrackerTimer1GoTexture 256x256 fileID
+    -- 516949 [teint] - PAS le blason 8036209 suppose en dark-145.
+    -- Son halo GoTextureGlow (516950) etait aussi teint. Les deux
+    -- noms contiennent "Go" -> namedExcludes "Go" les protegent ;
+    -- les chiffres (Digit1/2, fileID 516951) restent OK (trace :
+    -- [couleur 1.00..] non teints, exclusion Digit dark-140 validee)
     -- dark-141 : le LOGO DE FACTION qui apparait apres le 1 (le
     -- depart du combat) etait teint par allowTimer/allowPVP - memes
     -- exclusions nommees que les chiffres (Faction/Emblem/Logo),
@@ -1364,7 +1371,7 @@ local DARK_FRAMES = {
     { name = "TimerTracker", allowBackground = true,
       unnamedDepth = -1, allowTimer = true, descendBars = true,
       namedExcludes = { "Digit", "Number", "Faction",
-        "Emblem", "Logo" },
+        "Emblem", "Logo", "Go" },
       protectFactionCrest = true },
     -- ==== fin dark-134 ====
     -- Fenetres complementaires (fstack) : macros, panneau des
@@ -2865,7 +2872,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-147")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-148")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
