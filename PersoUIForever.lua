@@ -1306,7 +1306,53 @@ local DARK_FRAMES = {
     -- filtre de forme)
     { name = "BankFrame", allowBackground = true,
       unnamedDepth = -1 },
-    -- ==== fin dark-125 ====
+    -- ==== dark-134 : fenetres d'addons ====
+    -- Entrees CONDITIONNELLES par nature : une frame d'addon absent
+    -- ou desactive est introuvable -> ignoree proprement (resolution
+    -- dynamique : lecture _G puis scan UIParent PARTAGE au max
+    -- 1/5 s pour toutes les entrees manquantes, voir dark-130). Le
+    -- dark ne s'applique donc que si l'addon est actif.
+    -- BugSack (fstack : BugSackFrame + .NineSlice.TopEdge +
+    -- .TitleContainer, dialog NineSlice simple) : recette courrier
+    -- (dark-123) : bordure + fond teints, le texte des erreurs est
+    -- en FontStrings (jamais touche), boutons proteges
+    { name = "BugSackFrame", allowBackground = true,
+      unnamedDepth = 1, bigOnly = true, noShapeCheck = true },
+    -- dark-136 : PIEGE - le mot-cle "Timer" est dans DARK_EXCLUDES
+    -- (protection globale des textures de timer : cast bar, chrono) ;
+    -- or TOUTES les textures de ce popup contiennent "Timer" ->
+    -- la bordure n'etait jamais teinte. allowTimer = true leve
+    -- l'exclusion pour CETTE entree seulement. La barre de decompte
+    -- reste protegee par la garde des StatusBar ("Bar").
+    -- dark-137 : l'autre bordure restee doree (fstack :
+    -- TimerTrackerTimer1StatusBarBorder) vit DANS la StatusBar -
+    -- jamais descendue par la garde "Bar" du moteur. descendBars =
+    -- true autorise la descente pour CETTE entree (le FILL reste
+    -- protege systematiquement via GetStatusBarTexture, le
+    -- decompte reste vert/rouge lisible)
+    -- Popup "le BG est pret !" (fstack : PVPReadyDialog + .Border +
+    -- .Border.Bg + .Border.TopEdge, source Blizzard_LFGUILD/
+    -- PVPHelper.xml) : recette standard + allowPVP (meme piege que
+    -- le timer : "PVP" est dans DARK_EXCLUDES, toutes les textures
+    -- du popup sont exclues d'office). Boutons Entrer en bataille /
+    -- Quitter la file : boutons, jamais descendus
+    { name = "PVPReadyDialog", allowBackground = true,
+      unnamedDepth = -1, allowPVP = true },
+    -- dark-138 : la bordure de la BARRE (StatusBarBorder) restait
+    -- doree : son nom contient "Status", exclu AVANT "Timer" dans
+    -- DARK_EXCLUDES (protection des barres de vie/mana) -> le lever
+    -- dark-136 ne jouait jamais. allowTimer leve MAINTENANT aussi
+    -- "Status" pour cette entree.
+    -- Timer d'attente avant lancement d'un BG (fstack :
+    -- TimerTracker + TimerTrackerTimer1 + TimerTrackerTimer1Border
+    -- + TimerTrackerTimer1StatusBar) : la bordure nommee est
+    -- teintee ; la BARRE de decompte n'est jamais descendue (garde
+    -- des StatusBar du moteur) pour garder le remplissage du timer
+    -- lisible ; les timers sont crees dynamiquement -> resolution
+    -- dynamique, l'entree ne s'applique qu'en file d'attente
+    { name = "TimerTracker", allowBackground = true,
+      unnamedDepth = -1, allowTimer = true, descendBars = true },
+    -- ==== fin dark-134 ====
     -- Fenetres complementaires (fstack) : macros, panneau des
     -- parametres, gestion des addons, assistance/GM, mode edition
     { name = "MacroFrame", allowBackground = true, unnamedDepth = -1 },
@@ -1505,6 +1551,23 @@ local function DarkenFrameTextures(fr, depth, entry)
         for _, kw in ipairs(DARK_EXCLUDES) do
             if kw == "Background" and entry.allowBackground then
                 -- exclusion "Background" levee pour cet element
+            elseif kw == "Timer" and entry.allowTimer then
+                -- exclusion "Timer" levee pour cet element
+                -- (dark-136, TimerTracker : TOUTES les textures du
+                -- popup portent "Timer" dans leur nom, la bordure
+                -- TimerTrackerTimer1Border n'etait JAMAIS teinte)
+            elseif kw == "PVP" and entry.allowPVP then
+                -- exclusion "PVP" levee pour cet element
+                -- (dark-139, PVPReadyDialog : TOUTES les textures de
+                -- ce popup portent "PVP" dans leur nom -> la bordure
+                -- dorree n'etait jamais teinte)
+            elseif kw == "Status" and entry.allowTimer then
+                -- exclusion "Status" AUSSI levee par allowTimer
+                -- (dark-138) : TimerTrackerTimer1StatusBarBorder
+                -- contient "Status" AVANT "Timer" dans la liste ->
+                -- l'exclusion gagnait avant meme le lever dark-136 ;
+                -- le FILL du decompte reste protege par la garde
+                -- dediee GetStatusBarTexture
             elseif item.rn:find(kw, 1, true) then
                 tint = false
                 break
@@ -2713,7 +2776,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-133")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-139")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
