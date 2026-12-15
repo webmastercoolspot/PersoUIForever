@@ -1247,6 +1247,14 @@ local DARK_FRAMES = {
     -- les icones de classe protegees par le filtre de forme
     { name = "PVPMatchScoreboard", allowBackground = true,
       unnamedDepth = -1 },
+    -- Recapitulatif de fin de BG (fstack : PVPMatchResults +
+    -- .NineSlice.TopEdge + .content.StoneBg + scrollCategories,
+    -- source Blizzard_PVPMatch/Camelot/PVPMatchResults.xml) :
+    -- le fond StoneBg passe en dark, les lignes de stats sont des
+    -- boutons (proteges), le bouton Quitter la partie garde son art.
+    -- Apparait a la fin du match : resolution dynamique + hook OnShow
+    { name = "PVPMatchResults", allowBackground = true,
+      unnamedDepth = -1 },
     { name = "BattlegroundScoreFrame", allowBackground = true,
       unnamedDepth = 1, bigOnly = true, noShapeCheck = true },
     -- Popups de confirmation ("Etes-vous sur...", abandon...) :
@@ -2680,7 +2688,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-130")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-131")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
