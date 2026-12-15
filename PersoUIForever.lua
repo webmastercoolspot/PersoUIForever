@@ -982,8 +982,17 @@ local DARK_FRAMES = {
     -- protection 8036209 reste en place par securite
     { name = "PlayerFrame",
       namedExcludes = { "PVP", "Faction", "Alliance", "Horde" } },
-    { name = "TargetFrame" },
-    { name = "FocusFrame" },
+    -- dark-149 : target frame restee DOREE en BG (ciblage d'un
+    -- joueur ennemi, retour utilisateur + capture : bordure de
+    -- Grizelda Skullcrush dore, sa cible-de-cible noire) - le jeu
+    -- REPOSE la couleur de la bordure au ciblage APRES notre passe
+    -- (probablement la meme race que l'elite amical non reproduit
+    -- du dark-139) ; hooks instantanes comme les tooltips, la
+    -- bordure est re-noircie dans la frame du recoloration
+    { name = "TargetFrame",
+      hookNamed = true, hookUnnamed = true },
+    { name = "FocusFrame",
+      hookNamed = true, hookUnnamed = true },
     { name = "MicroMenu" },
     { name = "BagsBar" },
     { name = "MainMenuBarBackpackButton" },
@@ -2872,7 +2881,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-148")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-149")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
