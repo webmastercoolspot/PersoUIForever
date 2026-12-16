@@ -955,7 +955,15 @@ local function IsContentTexture(region, shapeCheck, numericCheck)
         local ok2, w, h = pcall(function()
             return region:GetWidth(), region:GetHeight()
         end)
-        if ok2 and w and h and w >= 24 and h >= 24 then
+        -- garde TAINT (dark-150, erreur /puidark ligne 958) : les
+        -- dimensions peuvent etre des NOMBRES SECRETS - la
+        -- comparaison "w >= 24" faisait JETER "attempt to compare
+        -- secret number" et ABORTAIT toute la passe dark de la frame
+        -- (clignotement tooltip du sac : la passe mourait en plein
+        -- milieu a chaque tick sur la texture taintee du bloc
+        -- 'remplacement') ; type() reste permis sur une valeur secrete
+        if ok2 and type(w) == "number" and type(h) == "number"
+            and w >= 24 and h >= 24 then
             local ratio = w / h
             if ratio > 0.75 and ratio < 1.33 then
                 return true
@@ -1450,17 +1458,19 @@ local DARK_FRAMES = {
     -- quand la couleur de rarete est reposee (SetVertexColor /
     -- SetTexture / SetAtlas, tous hookes depuis dark-146)
     { name = "GameTooltip", allowBackground = true,
-      unnamedDepth = 2, hookNamed = true, hookUnnamed = true },
+      unnamedDepth = 2, hookNamed = true, hookUnnamed = true,
+      fastRetint = true },
     { name = "ItemRefTooltip", allowBackground = true,
-      unnamedDepth = 2, hookNamed = true, hookUnnamed = true },
+      unnamedDepth = 2, hookNamed = true, hookUnnamed = true,
+      fastRetint = true },
     -- dark-144 : memes clignotements que la GameTooltip sur l'AH
     -- (retour utilisateur : la tooltip de COMPARAISON d'objet equiPE
     -- continuait de flasher) - hookNamed sur les deux tooltips de
     -- comparaison, re-noircissement instantane comme dark-143
     { name = "ShoppingTooltip1", allowBackground = true,
-      unnamedDepth = 2, hookNamed = true },
+      unnamedDepth = 2, hookNamed = true, fastRetint = true },
     { name = "ShoppingTooltip2", allowBackground = true,
-      unnamedDepth = 2, hookNamed = true },
+      unnamedDepth = 2, hookNamed = true, fastRetint = true },
     -- Infobulle du client Forever (buffs des cadres d'unite) :
     -- traversee plus profonde, sa bordure peut etre imbricke
     -- (NineSlice comme le traqueur de quetes)
@@ -1536,7 +1546,39 @@ local function HookTextureVertex(tex)
                 reblack()
             end)
     end)
-    if not okh or not okh2 or not okh3 then
+    -- dark-151 : le FOND de la tooltip clignotait (retour sac, bloc
+    -- 'remplacement' recalcule en boucle) alors que la bordure tenait
+    -- - le fond est repose par SetColorTexture / SetGradient, des
+    -- methodes SEPAREES de SetTexture (fonctions C distinctes, le
+    -- hook SetTexture ne les voit pas) : le fond dorait jusqu'a la
+    -- prochaine passe periodique -> flash a chaque recalcul
+    local okh4 = pcall(function()
+        hooksecurefunc(tex, "SetColorTexture",
+            function()
+                reblack()
+            end)
+    end)
+    local okh5 = pcall(function()
+        hooksecurefunc(tex, "SetGradient",
+            function()
+                reblack()
+            end)
+    end)
+    -- dark-153 : SetGradientAlpha - l'ancienne API de degrade des
+    -- clients classiques, utilisee pour le fond des tooltips ; le
+    -- rythme du clignotement suivait la frequence de NOS passes
+    -- (preuve utilisateur : 500 ms -> 150 ms = flicker accelere),
+    -- donc le jeu repeignait par un chemin qu'aucun hook ne voyait
+    local okh6 = pcall(function()
+        hooksecurefunc(tex, "SetGradientAlpha",
+            function()
+                reblack()
+            end)
+    end)
+    -- seul le hook PRIMAIRE decide du marquage : un accesoire
+    -- absent (API retail vs classique selon la texture) ne doit
+    -- jamais desactiver les autres, deja installes sur l'objet
+    if not okh then
         vertexHooked[tex] = "failed"
     end
 end
@@ -1738,8 +1780,13 @@ local function DarkenFrameTextures(fr, depth, entry)
         elseif not isTarget and region == sbFill then
             -- remplissage officiel de la barre : protege
         else
-            local content = IsContentTexture(region,
+            -- pcall (dark-150) : une erreur dans la detection
+            -- (objet secret, taint) ne doit JAMAIS abortir la passe
+            -- entiere - repli prudent : texture traitee comme
+            -- contenu (non teinte)
+            local okct, content = pcall(IsContentTexture, region,
                 not entry.noShapeCheck, false)
+            if not okct then content = true end
             -- entry.excludeKeywords : les textures sans nom d'une
             -- frame dont le NOM contient un de ces mots restent
             -- intactes (ex. ToggleButton du panneau raid, dont l'art
@@ -2049,12 +2096,23 @@ end
 -- recouvre leur bordure par notre propre bordure noire, dessinee
 -- PAR-DESSUS. Le client peut repeindre dessous autant qu'il veut,
 -- l'or n'est plus visible.
+-- dark-156 : retour a la liste ORIGINALE - les bandes noires
+-- overlay (jusqu'a 18 px AUTOUR de la tooltip) ne s'etaient JAMAIS
+-- dessinees sur ce client (la passe tooltip etait morte, dark-154
+-- l'a reveillee : retour utilisateur "bordures noires
+-- preeminentes qui cachent du contenu de jeu"). Elles ne servent
+-- que si la bordure moteur transpare l'or, cas ABSENT ici : la
+-- bordure est noircie par teinte des textures + hooks. Le combat
+-- du fond est gagne par le RETINT PLEIN FRAMERATE (dark-155),
+-- pas par les bandes
 local DARK_TOOLTIP_OVERLAY = {
-    ["GameTooltip"] = true,
     ["AddonTooltip"] = true,
 }
 local tooltipOverlays = {}
 local backdropHooked = {}
+-- dark-154 : frames resolues par scan UIParent (les tooltips ne
+-- sont pas dans _G sur ce client)
+local tooltipResolved = {}
 
 -- Notre backdrop de remplacement pour les tooltips dont la bordure
 -- doree est dessinee par le MOTEUR du client (backdrop non teintable,
@@ -2113,12 +2171,26 @@ local function EnsureTooltipOverlay(name, fr)
     -- bord du tooltip, ou se dessine la bordure doree du client.
     local function Strip()
         local s = CreateFrame("Frame", nil, ov)
-        s:SetBackdrop({
-            bgFile = "Interface\\Buttons\\WHITE8X8",
-            tile = false,
-        })
-        s:SetBackdropColor(0, 0, 0, 1)
         s:EnableMouse(false)
+        -- dark-155 : SetBackdrop n'existe PAS sur ce client (API
+        -- retiree cote retail, erreur "attempt to call a nil value"
+        -- ligne 2171 qui tuait toute la passe tooltip a chaque
+        -- appel) ; rectangle solide via TEXTURE teinte noir pur,
+        -- compatible tous clients
+        if s.SetBackdrop then
+            s:SetBackdrop({
+                bgFile = "Interface\\Buttons\\WHITE8X8",
+                tile = false,
+            })
+            s:SetBackdropColor(0, 0, 0, 1)
+        else
+            local t = s:CreateTexture(nil, "BACKGROUND")
+            t:SetAllPoints(s)
+            pcall(function()
+                t:SetTexture("Interface\\Buttons\\WHITE8X8")
+            end)
+            t:SetVertexColor(0, 0, 0, 1)
+        end
         return s
     end
     local top = Strip()
@@ -2157,9 +2229,46 @@ local function UpdateDarkTooltips()
                 tooltipCache[#tooltipCache + 1] = k
             end
         end
+        -- dark-154 : sur ce client les tooltips ne sont PAS dans
+        -- _G (preuve /puidump find Tip : "aucune frame") - le scan
+        -- ci-dessus ne trouvait JAMAIS les infobulles et toute la
+        -- machinerie de cette fonction (hook SetBackdropBorderColor,
+        -- override du backdrop + hook SetBackdrop) restait MORTE.
+        -- Clignotement du fond (sac, bloc 'remplacement') : le jeu
+        -- repeint le fond via SetBackdrop, qui RECREE les textures
+        -- du fond - nos hooks poses sur les objets precedents
+        -- mouraient avec eux, fond dore jusqu'a la prochaine
+        -- retinte, quel que soit le rythme de nos passes. On
+        -- resout les 4 tooltips par scan UIParent (comme le
+        -- moteur principal) et on les ajoute au cache par nom
+        local named = {
+            "GameTooltip", "ItemRefTooltip",
+            "ShoppingTooltip1", "ShoppingTooltip2",
+        }
+        local okk, kids = pcall(function()
+            return { UIParent:GetChildren() }
+        end)
+        if okk and kids then
+            local byName = {}
+            for _, c in ipairs(kids) do
+                local okn, cn = pcall(function()
+                    return c:GetName()
+                end)
+                if okn and type(cn) == "string" then
+                    byName[cn] = c
+                end
+            end
+            for _, nm in ipairs(named) do
+                if byName[nm] then
+                    tooltipResolved[nm] = byName[nm]
+                    tooltipCache[#tooltipCache + 1] = nm
+                end
+            end
+        end
     end
     for _, name in ipairs(tooltipCache) do
-        local fr = _G[name]
+        -- dark-154 : _G d'abord, resolution UIParent en repli
+        local fr = _G[name] or tooltipResolved[name]
         if fr then
             -- OPTIMISATION : infobulle invisible = rien a faire ;
             -- les hooks restent en place pour le prochain affichage
@@ -2427,6 +2536,30 @@ local function UpdateDarkFrames()
                                         maxDepth, entry)
                                 end
                             end)
+                        end)
+                    end
+                    -- dark-152 : RETINTE RAPIDE pendant l'affichage
+                    -- (flag entry.fastRetint, tooltips). Le recalcul
+                    -- du bloc 'remplacement' (sac, piece d'ensemble)
+                    -- ne declenche NI OnShow NI les hooks de setters
+                    -- - le jeu repose le fond entre deux passages de
+                    -- la boucle lente et la passe suivante le
+                    -- re-noircissait ~0.5 s plus tard : clignotement
+                    -- du fond (bordure stable, tenue par les hooks).
+                    -- Re-teinte toutes les 150 ms tant que visible :
+                    -- l'optimisation "deja noir -> skip" rend le cout
+                    -- negligeable une fois le fond stabilise
+                    if entry.fastRetint
+                        and not onShowHooked[entry.name .. "_fast"] then
+                        onShowHooked[entry.name .. "_fast"] = true
+                        pcall(function()
+                            fr:HookScript("OnUpdate",
+                                function(self)
+                                    if db and db.darkBorders then
+                                        pcall(DarkenFrameDeep, self,
+                                            0, maxDepth, entry)
+                                    end
+                                end)
                         end)
                     end
                     -- OPTIMISATION : on ne traverse que les frames
@@ -2881,7 +3014,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-149")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-156")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
