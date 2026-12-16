@@ -1487,6 +1487,13 @@ local DARK_FRAMES = {
 
 -- Compteur de diagnostic (visible via /puidark)
 local darkTintCount = 0
+-- dark-157 : SONDE de performance - derniere texture reellement
+-- teinte par Tint (pas skipped par l'optimisation deja-noir) ;
+-- le retint plein framerate des tooltips teste cette texture
+-- (couleur + attachement) AVANT de lancer une passe complete
+local lastTintedTexture = nil
+-- sonde par entree : { tex, fr } de la passe precedente
+local tooltipProbe = {}
 local darkLastError = nil
 
 -- Hooks SetVertexColor sur textures : le client ou un addon peut
@@ -1662,7 +1669,8 @@ local function DarkenFrameTextures(fr, depth, entry)
                     return
                 end
             end
-            region:SetVertexColor(0, 0, 0)
+            pcall(region.SetVertexColor, region, 0, 0, 0)
+            lastTintedTexture = region
         else
             region:SetVertexColor(1, 1, 1)
         end
@@ -2555,9 +2563,78 @@ local function UpdateDarkFrames()
                         pcall(function()
                             fr:HookScript("OnUpdate",
                                 function(self)
-                                    if db and db.darkBorders then
+                                    if not (db and db.darkBorders) then
+                                        return
+                                    end
+                                    -- dark-157 : SONDE au lieu d'une
+                                    -- passe complete a chaque frame -
+                                    -- pics a 80 Mo (retour utilisateur)
+                                    -- car chaque passe reinstallait les
+                                    -- 7 hooks sur les textures recreees
+                                    -- par la repeinte du jeu. La sonde
+                                    -- teste la texture teinte a la
+                                    -- passe precedente : couleur
+                                    -- (encore noire ?) et attachement
+                                    -- (detachee = recree, la repeinte a
+                                    -- eu lieu). ~4 pcall/frame, zero
+                                    -- allocation ; la passe complete ne
+                                    -- part QUE si le jeu a repeint
+                                    local st = tooltipProbe[entry.name]
+                                    local need = true
+                                    if st and st.tex then
+                                        local okp, par =
+                                            pcall(st.tex.GetParent,
+                                                st.tex)
+                                        if okp and par == self then
+                                            local okc, cr =
+                                                pcall(st.tex.GetVertexColor,
+                                                    st.tex)
+                                            if okc
+                                                and type(cr) == "number"
+                                                and cr <= 0.02 then
+                                                need = false
+                                            end
+                                        end
+                                    end
+                                    if need then
+                                        lastTintedTexture = nil
                                         pcall(DarkenFrameDeep, self,
                                             0, maxDepth, entry)
+                                        -- sonde : la texture teinte par
+                                        -- la passe si elle vit encore,
+                                        -- sinon la 1re REGION de la
+                                        -- tooltip (varargs, aucune
+                                        -- allocation) ; si la passe n'a
+                                        -- rien teinte ET qu'aucune
+                                        -- region ne convient, sonde nil
+                                        -- -> plein framerate (comportement
+                                        -- dark-155, cas de repli rare)
+                                        local pt = lastTintedTexture
+                                        if pt then
+                                            local okp2, par2 =
+                                                pcall(pt.GetParent, pt)
+                                            if not (okp2 and par2 == self) then
+                                                pt = nil
+                                            end
+                                        end
+                                        if not pt then
+                                            local okr, first =
+                                                pcall(self.GetRegions, self)
+                                            if okr
+                                                and type(first) == "table"
+                                                and first.GetVertexColor then
+                                                local okp3, par3 =
+                                                    pcall(first.GetParent,
+                                                        first)
+                                                if okp3 and par3 == self then
+                                                    pt = first
+                                                end
+                                            end
+                                        end
+                                        tooltipProbe[entry.name] = {
+                                            tex = pt,
+                                            fr = self,
+                                        }
                                     end
                                 end)
                         end)
@@ -3014,7 +3091,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-156")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-157")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
