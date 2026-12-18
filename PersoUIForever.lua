@@ -1093,11 +1093,27 @@ local DARK_FRAMES = {
     -- les textures d'ETAT CHARGE restent colorees pour garder le
     -- point visible quand il se charge (ChargedFrameActive,
     -- SlashFBCharged, glows)
+    -- dark-162 : tintFileIds RETIRE - les fileIDs 4902602/8474117
+    -- ne sont pas de simples anneaux mais l'art KIT D'ORBE ENTIER
+    -- (instances 14 a 43 px, la 43x43 couvre tout l'orbe) : les
+    -- noircir noircissait les POINTS DE COMBO en entier (retours
+    -- BG Arathi puis instance, NON reparable par reload = teinte
+    -- permanente du moteur, pas une course de hooks). Les points
+    -- de combo sont un INDICATEUR DE CONTENU colore (etat de
+    -- ressource), pas de l'art decoratif : EXCLUSION COMPLETE du
+    -- dark mode, les orbes gardent les couleurs du jeu
+    -- dark-163 : protectFileIds - le kit d'orbe (4902602/8474117)
+    -- existe en instances de 14 a 43 px ; celles < 24 px passent
+    -- SOUS le seuil de detection des icones et etaient teintes par
+    -- la passe des textures sans nom : les points de combo du
+    -- MILIEU DE L'ECRAN (barre personnelle) passaient au noir une
+    -- demi-seconde apres leur apparition (brievement rouge puis
+    -- noir - notre passe 2 Hz). Ces fileIDs ne sont JAMAIS teints.
     { name = "PersonalResourceDisplayFrame", allowBackground = true,
       unnamedDepth = 5,
       namedExcludes = { "ChargedFrameActive", "SlashFBCharged",
                         "Glow", "Feedback", "Loss", "healthBar" },
-      tintFileIds = { [4902602] = true, [8474117] = true },
+      protectFileIds = { [4902602] = true, [8474117] = true },
       maxDepth = 6, hookUnnamed = true },
     -- LootFrame (fstack : LootFrame.NineSlice) : la fenetre de
     -- butin - bordures NineSlice modernes gerees par
@@ -1120,11 +1136,12 @@ local DARK_FRAMES = {
     -- les noircissait toutes. En mode fileID seul, seuls les
     -- anneaux (4902602/8474117) restent teints en noir, tout le
     -- reste - remplissage rouge, halos d'etat - garde ses couleurs.
-    -- C'est le meme mecanisme que la PRD, dont le rouge fonctionne.
-    { name = "ComboFrame", allowBackground = true,
-      maxDepth = 6, hookUnnamed = true, hookNamed = true,
-      fileIdOnly = true, fileIdMinSize = 40,
-      tintFileIds = { [4902602] = true, [8474117] = true } },
+    -- dark-162 : entree ComboFrame SUPPRIMEE - les orbes de points
+    -- de combo (fileIDs 4902602/8474117) sont le kit d'orbe ENTIER
+    -- et le dark-89 les noircissait en totalite par intermittence
+    -- (etats de taille variables 14-43 px selon le contexte). Les
+    -- points de combo gardent les couleurs du jeu, aucune teinte,
+    -- aucun hook sur cette frame.
     -- Gestionnaire d'horloge (fstack : TimeManagerFrame.NineSlice,
     -- .TopEdge, TopTileStreaks, TimeManagerFrameBg + le chronometre
     -- TimeManagerStopwatchFrame enfant) : meme modele NineSlice + Bg
@@ -1888,6 +1905,21 @@ local function DarkenFrameTextures(fr, depth, entry)
             -- barres, etc.)
             if isTarget then
                 content = false
+            end
+            -- dark-163 : entry.protectFileIds - ces fileIDs sont
+            -- du CONTENU, jamais teints (kit d'orbe des points de
+            -- combo ; pcall : 4e forme du taint, les CLES secretes
+            -- font jeter l'indexation)
+            if not content and entry.protectFileIds then
+                local okpt, pt = pcall(region.GetTexture, region)
+                if okpt and type(pt) == "number" then
+                    local okPI, hitPI = pcall(function()
+                        return entry.protectFileIds[pt] == true
+                    end)
+                    if okPI and hitPI then
+                        content = true
+                    end
+                end
             end
             if not content then
                 Tint(region)
@@ -3158,7 +3190,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-161")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-163")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
