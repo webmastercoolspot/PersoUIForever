@@ -998,9 +998,11 @@ local DARK_FRAMES = {
     -- du dark-139) ; hooks instantanes comme les tooltips, la
     -- bordure est re-noircie dans la frame du recoloration
     { name = "TargetFrame",
-      hookNamed = true, hookUnnamed = true },
+      hookNamed = true, hookUnnamed = true,
+      hookSetters = true },
     { name = "FocusFrame",
-      hookNamed = true, hookUnnamed = true },
+      hookNamed = true, hookUnnamed = true,
+      hookSetters = true },
     { name = "MicroMenu" },
     { name = "BagsBar" },
     { name = "MainMenuBarBackpackButton" },
@@ -1459,18 +1461,20 @@ local DARK_FRAMES = {
     -- SetTexture / SetAtlas, tous hookes depuis dark-146)
     { name = "GameTooltip", allowBackground = true,
       unnamedDepth = 2, hookNamed = true, hookUnnamed = true,
-      fastRetint = true },
+      fastRetint = true, hookSetters = true },
     { name = "ItemRefTooltip", allowBackground = true,
       unnamedDepth = 2, hookNamed = true, hookUnnamed = true,
-      fastRetint = true },
+      fastRetint = true, hookSetters = true },
     -- dark-144 : memes clignotements que la GameTooltip sur l'AH
     -- (retour utilisateur : la tooltip de COMPARAISON d'objet equiPE
     -- continuait de flasher) - hookNamed sur les deux tooltips de
     -- comparaison, re-noircissement instantane comme dark-143
     { name = "ShoppingTooltip1", allowBackground = true,
-      unnamedDepth = 2, hookNamed = true, fastRetint = true },
+      unnamedDepth = 2, hookNamed = true, fastRetint = true,
+      hookSetters = true },
     { name = "ShoppingTooltip2", allowBackground = true,
-      unnamedDepth = 2, hookNamed = true, fastRetint = true },
+      unnamedDepth = 2, hookNamed = true, fastRetint = true,
+      hookSetters = true },
     -- Infobulle du client Forever (buffs des cadres d'unite) :
     -- traversee plus profonde, sa bordure peut etre imbricke
     -- (NineSlice comme le traqueur de quetes)
@@ -1507,7 +1511,19 @@ local darkLastError = nil
 -- laissait une entree orpheline et la table croissait sans
 -- limite sur les longues sessions
 local vertexHooked = setmetatable({}, { __mode = "k" })
-local function HookTextureVertex(tex)
+-- dark-158 : parametre aggressive (entry.hookSetters) - les hooks
+-- de CHANGEMENT DE CONTENU (SetAtlas/SetTexture/SetColorTexture/
+-- SetGradient/SetGradientAlpha) ne doivent etre installes QUE
+-- pour les entrees dont l'art est repose par le jeu pour RECOLORER
+-- (tooltips, target/focus). Pour les autres (PRD, points de
+-- combo), le jeu change la texture pour AFFICHER UN CONTENU
+-- legitime (etats charges des points) : le re-noircissement
+-- systematique noircissait les points de combo de la barre
+-- personnelle (retour BG Arathi : points noirs, reparable par
+-- reload, course de timing a la creation - l'icone teinte puis
+-- re-posee par le jeu echappait a la teinte avant dark-146,
+-- elle est desormais re-noircie par les hooks)
+local function HookTextureVertex(tex, aggressive)
     if not tex or vertexHooked[tex] then return end
     -- marquee AVANT l'essai pour ne pas repeter un echec a chaque
     -- passage ; si le hook echoue (client qui refuse les objets
@@ -1537,51 +1553,57 @@ local function HookTextureVertex(tex)
                 if type(r) == "number" and r > 0 then reblack() end
             end)
     end)
-    local okh2 = pcall(function()
-        hooksecurefunc(tex, "SetAtlas",
-            function()
-                -- n'importe quel atlas repose = art potentiellement
-                -- pre-colore, on re-noircit systematiquement
-                reblack()
-            end)
-    end)
-    local okh3 = pcall(function()
-        hooksecurefunc(tex, "SetTexture",
-            function()
-                -- n'importe quelle texture repose = art potentiellement
-                -- pre-colore, on re-noircit systematiquement
-                reblack()
-            end)
-    end)
+    -- dark-158 : conditionnes au parametre aggressive
+    local okh2, okh3, okh4, okh5, okh6 =
+        true, true, true, true, true
+    if aggressive then
+        okh2 = pcall(function()
+            hooksecurefunc(tex, "SetAtlas",
+                function()
+                    -- n'importe quel atlas repose = art potentiellement
+                    -- pre-colore, on re-noircit systematiquement
+                    reblack()
+                end)
+        end)
+        okh3 = pcall(function()
+            hooksecurefunc(tex, "SetTexture",
+                function()
+                    -- n'importe quelle texture repose = art
+                    -- potentiellement pre-colore, on re-noircit
+                    -- systematiquement
+                    reblack()
+                end)
+        end)
     -- dark-151 : le FOND de la tooltip clignotait (retour sac, bloc
     -- 'remplacement' recalcule en boucle) alors que la bordure tenait
     -- - le fond est repose par SetColorTexture / SetGradient, des
     -- methodes SEPAREES de SetTexture (fonctions C distinctes, le
     -- hook SetTexture ne les voit pas) : le fond dorait jusqu'a la
     -- prochaine passe periodique -> flash a chaque recalcul
-    local okh4 = pcall(function()
-        hooksecurefunc(tex, "SetColorTexture",
-            function()
-                reblack()
-            end)
-    end)
-    local okh5 = pcall(function()
-        hooksecurefunc(tex, "SetGradient",
-            function()
-                reblack()
-            end)
-    end)
-    -- dark-153 : SetGradientAlpha - l'ancienne API de degrade des
+        okh4 = pcall(function()
+            hooksecurefunc(tex, "SetColorTexture",
+                function()
+                    reblack()
+                end)
+        end)
+        okh5 = pcall(function()
+            hooksecurefunc(tex, "SetGradient",
+                function()
+                    reblack()
+                end)
+        end)
+        -- dark-153 : SetGradientAlpha - l'ancienne API de degrade des
     -- clients classiques, utilisee pour le fond des tooltips ; le
     -- rythme du clignotement suivait la frequence de NOS passes
     -- (preuve utilisateur : 500 ms -> 150 ms = flicker accelere),
     -- donc le jeu repeignait par un chemin qu'aucun hook ne voyait
-    local okh6 = pcall(function()
-        hooksecurefunc(tex, "SetGradientAlpha",
-            function()
-                reblack()
-            end)
-    end)
+        okh6 = pcall(function()
+            hooksecurefunc(tex, "SetGradientAlpha",
+                function()
+                    reblack()
+                end)
+        end)
+    end
     -- seul le hook PRIMAIRE decide du marquage : un accesoire
     -- absent (API retail vs classique selon la texture) ne doit
     -- jamais desactiver les autres, deja installes sur l'objet
@@ -1726,7 +1748,8 @@ local function DarkenFrameTextures(fr, depth, entry)
             -- (pcall : une entree defectueuse ne doit JAMAIS tuer
             -- la passe dark entiere)
             if entry.hookNamed then
-                pcall(HookTextureVertex, item.region)
+                pcall(HookTextureVertex, item.region,
+                    entry.hookSetters)
             end
         end
     end
@@ -1853,7 +1876,8 @@ local function DarkenFrameTextures(fr, depth, entry)
                 -- boucle 1 Hz perd la course ; le hook re-noircit
                 -- instantanement)
                 if entry.hookUnnamed then
-                    pcall(HookTextureVertex, region)
+                    pcall(HookTextureVertex, region,
+                        entry.hookSetters)
                 end
             end
         end
@@ -3091,7 +3115,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-157")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-158")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
