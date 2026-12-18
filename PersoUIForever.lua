@@ -1475,6 +1475,18 @@ local DARK_FRAMES = {
     { name = "ShoppingTooltip2", allowBackground = true,
       unnamedDepth = 2, hookNamed = true, fastRetint = true,
       hookSetters = true },
+    -- dark-160 : les comparaisons d'un lien de chat (chasse /puihunt
+    -- : ItemRefTooltip affiche) sont des frames SEPAREES nommees
+    -- ItemRefShoppingTooltip1/2 - pas couvertes, bordures dorees
+    -- (retour utilisateur : les 2 tooltips de comparaison a cote
+    -- d'un item clique restaient dorees) ; meme traitement que les
+    -- ShoppingTooltips du survol
+    { name = "ItemRefShoppingTooltip1", allowBackground = true,
+      unnamedDepth = 2, hookNamed = true, fastRetint = true,
+      hookSetters = true },
+    { name = "ItemRefShoppingTooltip2", allowBackground = true,
+      unnamedDepth = 2, hookNamed = true, fastRetint = true,
+      hookSetters = true },
     -- Infobulle du client Forever (buffs des cadres d'unite) :
     -- traversee plus profonde, sa bordure peut etre imbricke
     -- (NineSlice comme le traqueur de quetes)
@@ -1795,8 +1807,17 @@ local function DarkenFrameTextures(fr, depth, entry)
                 sizeOk = okS and type(tw) == "number"
                     and tw >= entry.fileIdMinSize
             end
+            -- garde TAINT (dark-161, erreur ligne 1811) : le
+            -- fileID peut etre une CLE SECRETE - indexer la table
+            -- avec jetait "attempted to index a table that cannot
+            -- be indexed with secret keys" et tuait la passe ; le
+            -- type() passe sur une valeur secrete, seule l'indexation
+            -- est interdite -> pcall, une cle secrete = non-ciblee
+            local okT, hit = pcall(function()
+                return entry.tintFileIds[t] == true
+            end)
             if okp and sizeOk and type(t) == "number"
-                and entry.tintFileIds[t]
+                and okT and hit
                 and region ~= sbFill then
                 isTarget = true
             end
@@ -2276,6 +2297,7 @@ local function UpdateDarkTooltips()
         local named = {
             "GameTooltip", "ItemRefTooltip",
             "ShoppingTooltip1", "ShoppingTooltip2",
+            "ItemRefShoppingTooltip1", "ItemRefShoppingTooltip2",
         }
         local okk, kids = pcall(function()
             return { UIParent:GetChildren() }
@@ -3004,6 +3026,27 @@ SlashCmdList.PERSOIHUNT = function()
             end
         end
     end
+    -- dark-159 : sur ce client, les tooltips ne sont PAS dans _G
+    -- (preuve /puidump) - on scanne AUSSI les enfants nommes
+    -- d'UIParent (meme resolution que le moteur) pour que le hunt
+    -- voie les frames comme la tooltip d'un lien de chat
+    local okk, kids = pcall(function()
+        return { UIParent:GetChildren() }
+    end)
+    if okk and kids then
+        for _, c in ipairs(kids) do
+            local okn, cn = pcall(function()
+                return c:GetName()
+            end)
+            if okn and type(cn) == "string" and cn ~= "" then
+                local okS, isShown = pcall(c.IsShown, c)
+                local okV, isVis = pcall(c.IsVisible, c)
+                if okS and isShown and okV and isVis then
+                    shown[cn] = true
+                end
+            end
+        end
+    end
     if not huntSnapshot then
         huntSnapshot = shown
         print("|cff00ff00[PersoUIForever]|r Snapshot pris. Survole le buff pour afficher l'infobulle, puis retape /puihunt (sans quitter le survol).")
@@ -3115,7 +3158,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-158")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-161")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
