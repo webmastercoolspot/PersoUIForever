@@ -36,6 +36,7 @@ local defaults = {
     ccFix    = true,     -- fix des icones CC sur les nameplates
     ccScale  = 1.5,       -- echelle des icones CC
     ccGap    = 3,         -- ecart avec le badge de niveau
+    ccWorldPvP = true,    -- fix CC des joueurs ennemis en monde ouvert (dark-164)
     stealthBar = true,   -- fix du paging de la barre 1 en furtif (voleur)
     darkBorders = true,  -- bordures des boutons en noir (dark mode)
 }
@@ -675,6 +676,39 @@ local ccLastApply = setmetatable({}, { __mode = "k" })
 -- force = true : ignore le throttle (nouvelle plaque, badge,
 -- changement d'option) ; force = false (hook UpdateAnchors) :
 -- limite a 5 fois/s par plaque
+-- dark-164 : workaround du bug client - les CC ne s'affichent
+-- PAS sur les nameplates des joueurs ennemis en monde ouvert ni
+-- en duel (ils s'affichent en BG/arene). Cause (issue
+-- forever-bugs #383) : le client desactive la
+-- CrowdControlListFrame pour les joueurs ennemis hors instances
+-- (C_LossOfControl ne fournit de donnees qu'en instancie) ; en
+-- forcant Show() la liste s'affiche et le contenu est gere par le
+-- client. Identique au bug retail Midnight documente sur les
+-- forums Blizzard (nameplates don't show CC in world pvp).
+local function ForceWorldCC(unitFrame)
+    if not (db and db.ccWorldPvP) then return end
+    -- dark-165 : ne JAMAIS forcer en instance (BG/arene) - le
+    -- client y affiche deja le CC par l'icone de perte de
+    -- controle ; notre Show() inconditionnel doublait les icones
+    -- superposees (retour utilisateur BG) ; le bug vise UNIQUEMENT
+    -- le monde ouvert et les duels
+    local oki, inInst = pcall(IsInInstance)
+    if oki and inInst then return end
+    local auras = unitFrame.AurasFrame
+    local cc = auras and auras.CrowdControlListFrame
+    if not cc then return end
+    local u = unitFrame.unit
+    if not u then return end
+    local okp, isPlayer = pcall(UnitIsPlayer, u)
+    local oke, isEnemy = pcall(UnitIsEnemy, "player", u)
+    if okp and isPlayer and oke and isEnemy then
+        local oks, shown = pcall(cc.IsShown, cc)
+        if not (oks and shown) then
+            pcall(cc.Show, cc)
+        end
+    end
+end
+
 local function ApplyCC(unitFrame, force)
     if db and db.ccFix then
         if not force then
@@ -685,6 +719,7 @@ local function ApplyCC(unitFrame, force)
         end
         pcall(PlaceCC, unitFrame)
         pcall(ScaleCCLoC, unitFrame.AurasFrame)
+        pcall(ForceWorldCC, unitFrame)
     else
         pcall(RestoreCC, unitFrame)
     end
@@ -3190,7 +3225,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-163")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-165")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
@@ -3910,6 +3945,18 @@ local function BuildOptions()
         function() return db.ccGap end,
         function(v)
             db.ccGap = v
+            ApplyCCToAllPlates()
+        end
+    )
+
+    -- dark-164 : fix du bug client (CC invisibles en monde ouvert)
+    local cbCCWorld = MakeCheckbox(
+        sliderCCGap,
+        "Afficher les CC des joueurs ennemis en monde ouvert",
+        "Contourne un bug du client : les icones de controle de foule ne s'affichent pas sur les nameplates des joueurs ennemis hors BG/arene (monde ouvert, duels). Le fix force leur affichage ; en BG le client les affiche deja.",
+        function() return db.ccWorldPvP end,
+        function(v)
+            db.ccWorldPvP = v
             ApplyCCToAllPlates()
         end
     )
