@@ -3225,7 +3225,7 @@ end
 
 SLASH_PERSOIDARK1 = "/puidark"
 SlashCmdList.PERSOIDARK = function()
-    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-165")
+    print("|cff00ff00[PersoUIForever]|r Build dark mode : dark-166")
     print("|cff00ff00[PersoUIForever]|r Dark mode : "
         .. (db.darkBorders and "active" or "desactive"))
     print("|cff00ff00[PersoUIForever]|r Barre honneur BG : "
@@ -3964,7 +3964,11 @@ local function BuildOptions()
     -- ==========================================
     -- Section 5 : Barre furtif (voleur)
     -- ==========================================
-    local sec5 = MakeSection(sliderCCGap, "Barre furtif (voleur)")
+    -- dark-166 : la section 5 doit s'ancrer sur la DERNIERE case
+    -- de la section 4 (cbCCWorld, ajoutee dark-164), pas sur le
+    -- slider - sinon le titre "Barre furtif" chevauche la case
+    -- (retour utilisateur : espacement manquant)
+    local sec5 = MakeSection(cbCCWorld, "Barre furtif (voleur)")
     local cbStealth = MakeCheckbox(
         sec5,
         "Corriger le changement de barre en furtif",
